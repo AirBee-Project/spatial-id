@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::collection::DiskValue;
 use core::str::FromStr;
 
 /// 地域地区の区分（`uro:districtsAndZonesType`）。
@@ -8,7 +9,7 @@ use core::str::FromStr;
 /// 国土交通省「3D都市モデル標準製品仕様書」のコードリスト
 /// [`Common_districtsAndZonesType.xml`](https://www.mlit.go.jp/plateaudocument/toc4/toc4_10/toc4_10_04/toc4_10_04_01/Common_districtsAndZonesType_xml/)
 /// に基づく。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, DiskValue)]
 pub enum DistrictsAndZonesType {
     /// `0`: 用途地域の指定をしない区域
     Undesignated,

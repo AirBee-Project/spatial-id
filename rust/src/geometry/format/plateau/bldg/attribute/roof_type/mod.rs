@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::collection::DiskValue;
 use core::str::FromStr;
 
 /// 建築物の屋根の種別（`bldg:roofType`）。
@@ -8,7 +9,7 @@ use core::str::FromStr;
 /// 国土交通省「3D都市モデル標準製品仕様書」のコードリスト
 /// [`Building_roofType.xml`](https://www.mlit.go.jp/plateaudocument/toc4/toc4_02/toc4_02_04/toc4_02_04_01/Building_roofType_xml/)
 /// に基づく。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, DiskValue)]
 pub enum RoofType {
     /// `1`: 切妻屋根
     Gable,
