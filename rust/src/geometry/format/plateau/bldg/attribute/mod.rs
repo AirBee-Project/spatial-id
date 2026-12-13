@@ -1,11 +1,13 @@
 mod class;
 mod lod1_height_type;
 mod roof_type;
+mod structure_type;
 mod usage;
 
 pub use class::BldgClass;
 pub use lod1_height_type::Lod1HeightType;
 pub use roof_type::RoofType;
+pub use structure_type::BuildingStructureType;
 pub use usage::BldgUsage;
 
 use super::super::Element;
@@ -72,6 +74,17 @@ impl BldgAttribute {
         self.text(&["roofType"]).and_then(|t| t.parse().ok())
     }
 
+    /// 建築物の構造種別（`uro:buildingDetailAttribute/uro:BuildingDetailAttribute/uro:buildingStructureType`）。
+    ///
+    /// 要素がない場合や [`BuildingStructureType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    /// [`Some(BuildingStructureType::Unknown)`](BuildingStructureType::Unknown) は、データ側で `611`（不明）が
+    /// 明示されている場合に返る。
+    pub fn structure_type(&self) -> Option<BuildingStructureType> {
+        self.detail_attr("buildingStructureType")
+            .and_then(|t| t.parse().ok())
+    }
+
     /// 計測高さ（`bldg:measuredHeight`、単位: m）。
     pub fn measured_height(&self) -> Option<f64> {
         self.text(&["measuredHeight"]).and_then(|t| t.parse().ok())
@@ -104,6 +117,10 @@ impl BldgAttribute {
 
     fn id_attr(&self, name: &str) -> Option<&str> {
         self.text(&["buildingIDAttribute", "BuildingIDAttribute", name])
+    }
+
+    fn detail_attr(&self, name: &str) -> Option<&str> {
+        self.text(&["buildingDetailAttribute", "BuildingDetailAttribute", name])
     }
 }
 

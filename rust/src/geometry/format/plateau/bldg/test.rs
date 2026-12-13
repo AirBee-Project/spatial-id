@@ -4,7 +4,9 @@ use alloc::vec::Vec;
 
 use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
-use super::{BldgClass, BldgFile, BldgShape, BldgUsage, Lod1HeightType, RoofType};
+use super::{
+    BldgClass, BldgFile, BldgShape, BldgUsage, BuildingStructureType, Lod1HeightType, RoofType,
+};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
 
 /// 緯度 `lat`、経度 139.0 付近の、底面が約 5 m 四方で高さ `h` の直方体の 6 面。
@@ -62,6 +64,9 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
                 <uro:prefecture codeSpace="x">13</uro:prefecture>
                 <uro:city codeSpace="x">13101</uro:city>
             </uro:BuildingIDAttribute></uro:buildingIDAttribute>
+            <uro:buildingDetailAttribute><uro:BuildingDetailAttribute>
+                <uro:buildingStructureType codeSpace="x">603</uro:buildingStructureType>
+            </uro:BuildingDetailAttribute></uro:buildingDetailAttribute>
             <uro:bldgDataQualityAttribute><uro:DataQualityAttribute>
                 <uro:lod1HeightType codeSpace="x">2</uro:lod1HeightType>
             </uro:DataQualityAttribute></uro:bldgDataQualityAttribute>
@@ -81,6 +86,10 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(attribute.class(), Some(BldgClass::OrdinaryBuilding));
     assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
     assert_eq!(attribute.roof_type(), Some(RoofType::Flat));
+    assert_eq!(
+        attribute.structure_type(),
+        Some(BuildingStructureType::ReinforcedConcrete)
+    );
     assert_eq!(attribute.measured_height(), Some(9.5));
     assert_eq!(attribute.building_id(), Some("13101-bldg-1"));
     assert_eq!(attribute.prefecture_code(), Some("13"));
