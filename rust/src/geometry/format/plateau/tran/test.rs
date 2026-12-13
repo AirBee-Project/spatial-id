@@ -31,7 +31,7 @@ fn tran_reads_road_and_keeps_parent_attributes() {
     </tran:TrafficArea></tran:trafficArea>"#;
     let file: TranFile = city_model(&road(
         "r1",
-        "<tran:class>1040</tran:class><tran:function>4</tran:function><tran:usage>1</tran:usage><tran:usage>5</tran:usage><uro:roadStructureAttribute><uro:RoadStructureAttribute><uro:sectionType>3</uro:sectionType><uro:widthType>2</uro:widthType></uro:RoadStructureAttribute></uro:roadStructureAttribute><uro:tranDataQualityAttribute><uro:DataQualityAttribute><uro:lodType>3.1</uro:lodType></uro:DataQualityAttribute></uro:tranDataQualityAttribute>",
+        "<gml:name>テスト路線</gml:name><core:creationDate>2023-03-24</core:creationDate><tran:class>1040</tran:class><tran:function>4</tran:function><tran:usage>1</tran:usage><tran:usage>5</tran:usage><uro:roadStructureAttribute><uro:RoadStructureAttribute><uro:sectionType>3</uro:sectionType><uro:widthType>2</uro:widthType><uro:width>12.4</uro:width><uro:numberOfLanes>2</uro:numberOfLanes></uro:RoadStructureAttribute></uro:roadStructureAttribute><uro:tranDataQualityAttribute><uro:DataQualityAttribute><uro:lodType>3.1</uro:lodType></uro:DataQualityAttribute></uro:tranDataQualityAttribute>",
         traffic_area,
     ))
     .parse()
@@ -40,6 +40,8 @@ fn tran_reads_road_and_keeps_parent_attributes() {
     let roads = &file.transportations;
     assert_eq!(roads.len(), 1);
     assert_eq!(roads[0].attribute.gml_id(), Some("r1"));
+    assert_eq!(roads[0].attribute.name(), Some("テスト路線"));
+    assert_eq!(roads[0].attribute.creation_date(), Some("2023-03-24"));
     assert_eq!(roads[0].attribute.class(), Some(TranClass::Road));
     assert_eq!(
         roads[0].attribute.function(),
@@ -60,6 +62,8 @@ fn tran_reads_road_and_keeps_parent_attributes() {
         roads[0].attribute.width_type(),
         Some(RoadWidthType::From6mTo15m)
     );
+    assert_eq!(roads[0].attribute.width(), Some(12.4));
+    assert_eq!(roads[0].attribute.number_of_lanes(), Some(2));
     assert_eq!(
         roads[0].attribute.lod_types().collect::<Vec<_>>(),
         [RoadLodType::Lod3_1]
