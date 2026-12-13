@@ -67,11 +67,11 @@
 | 評価し、`targets` の中にある部分を返す | `get(targets)` | `get(targets?)` |
 | 評価し、`targets` と重なる要素を切り取らずに返す | `get_overlapping(targets)` | `getOverlapping(targets?)` |
 | 評価を途中で打ち切れるようにする | 読むのをやめるか、`Stream` を drop する | `get(targets, { signal })`, `getOverlapping(targets, { signal })`（`AbortSignal`） |
-| 結果を `FlexId` で受け取る | `QueryOutput::flex_ids()` | `SpatialIdIter.flexIds()` |
-| 結果を `SingleId` に展開して受け取る | `QueryOutput::single_ids()` | `SpatialIdIter.singleIds()` |
+| 結果を `FlexId` で受け取る | `SpatialIdIter::flex_ids()` | `SpatialIdIter.flexIds()` |
+| 結果を `SingleId` に展開して受け取る | `SpatialIdIter::single_ids()` | `SpatialIdIter.singleIds()` |
 | 全体を評価して `SpatialIdMap` にする | `get(..).collect::<Result<SpatialIdMap<_>, _>>()` | `toMap(options?)` |
 | 全体を評価して `SpatialIdSet` にする | `get(..).collect::<Result<SpatialIdSet, _>>()`（値が `()` のとき） | `toSet(options?)` |
-| `ReadAsync` の `Query` を評価する | `QueryOutput` を `Stream` として読む | 評価の結果を `Promise` で受け取る |
+| `ReadAsync` の `Query` を評価する | `SpatialIdIter` を `Stream` として読む | 評価の結果を `Promise` で受け取る |
 
 ---
 

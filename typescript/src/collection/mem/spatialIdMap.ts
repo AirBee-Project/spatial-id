@@ -1,19 +1,9 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
 import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
 import { AllowedIntervals } from "../../time/allowedIntervals.js";
 import { SpatialIdIter } from "../iter.js";
-import {
-  decodeEntries,
-  decodeIds,
-  decodeSingleIds,
-  encodeId,
-  encodeIntervals,
-  type RawMap,
-  RawOwner,
-  wasm,
-} from "../raw.js";
+import { encodeId, type RawMap, RawOwner, wasm } from "../raw.js";
 import {
   decodeJsonMap,
   encodeJsonDocument,
@@ -126,29 +116,6 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
     return new SpatialIdIter(this.owner.raw.spatialFaceNeighbors(encodeId(id)));
   }
 
-  /**
-   * 時間方向に隣り合う同じ値の ID をつなげた {@link RangeId} を、値と組にして返す。空間の解像度は変えない。
-   *
-   * `allowedIntervals` を省くと、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1Segmentになる。
-   * {@link time!AllowedIntervals} を渡すと、その候補のうち区間を割り切る最も粗い単位で表す。
-   */
-  public reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): [RangeId, V][] {
-    return decodeEntries(
-      this.owner.raw.reconstructedTimeRanges(encodeIntervals(allowedIntervals)),
-      decodeIds,
-    );
-  }
-
-  /** {@link SpatialIdMap.reconstructedTimeRanges} を、マップ全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public flatSingleIds(allowedIntervals?: AllowedIntervals): [SingleId, V][] {
-    return decodeEntries(
-      this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-      decodeSingleIds,
-    );
-  }
-
   /** 和を新しく作る。両方に値がある場所は、このマップの値を使う。 */
   public union<W extends SpatialIdValue>(
     other: SpatialIdMap<W>,
@@ -167,9 +134,10 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
   }
 
   /**
-   * `for...of` で取り出せる組の数。
+   * 内部で持つ {@link FlexId} と値の組の数。
    *
    * 内部では同じ値を持つ隣り合った場所をまとめて持つので、挿入した回数とは一致しない。
+   * 時間で分割した ID は `for...of` で結合して返すので、取り出せる組の数とも一致しないことがある。
    */
   public count(): number {
     return this.owner.raw.count();
@@ -204,7 +172,8 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
   public toJSON(): SpatialIdJson<V> {
     const value: V[] = [];
     const refs = new Map<V, number>();
-    const ids = this.reconstructedTimeRanges(AllowedIntervals.calendar()).map(
+    const ids = Array.from(
+      this.iter().timeRelabel(AllowedIntervals.calendar()),
       ([id, v]) => {
         let ref = refs.get(v);
         if (ref === undefined) {

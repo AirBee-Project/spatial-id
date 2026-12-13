@@ -1,18 +1,9 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
 import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
 import { AllowedIntervals } from "../../time/allowedIntervals.js";
 import { SpatialIdIter } from "../iter.js";
-import {
-  decodeIds,
-  decodeSingleIds,
-  encodeId,
-  encodeIntervals,
-  RawOwner,
-  type RawSet,
-  wasm,
-} from "../raw.js";
+import { encodeId, RawOwner, type RawSet, wasm } from "../raw.js";
 import {
   decodeJsonSet,
   encodeJsonDocument,
@@ -102,34 +93,6 @@ export class SpatialIdSet implements Iterable<RangeId>, Disposable {
     return new SpatialIdIter(this.owner.raw.spatialFaceNeighbors(encodeId(id)));
   }
 
-  /**
-   * 時間方向に隣り合う ID をつなげた {@link RangeId} で返す。空間の解像度は変えない。
-   *
-   * `allowedIntervals` を省くと、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1Segmentになる。
-   * {@link time!AllowedIntervals} を渡すと、その候補のうち区間を割り切る最も粗い単位で表す。
-   *
-   * ```ts
-   * const id = SingleId.create(12, 0, 3638, 1614);
-   * const set = new SpatialIdSet([id.timeWith(Interval.HOUR, 0), id.timeWith(Interval.HOUR, 1)]);
-   * set.reconstructedTimeRanges().map(String); // ["12/0/3638/1614_7200/0"]
-   * set.reconstructedTimeRanges(AllowedIntervals.calendar()).map(String); // ["12/0/3638/1614_3600/0:1"]
-   * ```
-   */
-  public reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): RangeId[] {
-    return decodeIds(
-      this.owner.raw.reconstructedTimeRanges(encodeIntervals(allowedIntervals)),
-    );
-  }
-
-  /** {@link SpatialIdSet.reconstructedTimeRanges} を、集合全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public flatSingleIds(allowedIntervals?: AllowedIntervals): SingleId[] {
-    return decodeSingleIds(
-      this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-    );
-  }
-
   /** 和集合を新しく作る。 */
   public union(other: SpatialIdSet): SpatialIdSet {
     return SpatialIdSet.wrap(this.owner.raw.union(other.owner.raw));
@@ -146,9 +109,10 @@ export class SpatialIdSet implements Iterable<RangeId>, Disposable {
   }
 
   /**
-   * `for...of` で取り出せる ID の数。
+   * 内部で持つ {@link FlexId} の数。
    *
    * 内部では重なりや隣り合う ID をまとめて持つので、挿入した回数とは一致しない。
+   * 時間で分割した ID は `for...of` で結合して返すので、取り出せる ID の数とも一致しないことがある。
    */
   public count(): number {
     return this.owner.raw.count();
@@ -180,10 +144,10 @@ export class SpatialIdSet implements Iterable<RangeId>, Disposable {
    * 時間方向に隣り合う ID は、{@link time!AllowedIntervals.calendar} の単位でつなげて書き出す。
    */
   public toJSON(): SpatialIdJson<never> {
-    const ids = this.reconstructedTimeRanges(AllowedIntervals.calendar());
+    const ids = this.iter().timeRelabel(AllowedIntervals.calendar());
     return encodeJsonDocument({
       name: "",
-      ids: ids.map((id) => encodeJsonEntry(id)),
+      ids: Array.from(ids, (id) => encodeJsonEntry(id)),
     });
   }
 

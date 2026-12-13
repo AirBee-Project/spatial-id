@@ -1,14 +1,8 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
-import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
-import type { AllowedIntervals } from "../../time/allowedIntervals.js";
 import { SpatialIdIter } from "../iter.js";
 import {
-  decodeIds,
-  decodeSingleIds,
   encodeId,
-  encodeIntervals,
   type RawHttpSet,
   RawOwner,
   resolveUrl,
@@ -55,28 +49,9 @@ export class SpatialIdSet implements Disposable {
     return new SpatialIdIter(await this.owner.raw.getOverlapping(encodeId(id)));
   }
 
-  /**
-   * 時間方向に隣り合う ID をつなげた {@link RangeId} を返す。ファイル全体を読む。
-   *
-   * `allowedIntervals` の扱いは {@link collection/mem!SpatialIdSet.reconstructedTimeRanges} と同じ。
-   */
-  public async reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<RangeId[]> {
-    return decodeIds(
-      await this.owner.raw.reconstructedTimeRanges(
-        encodeIntervals(allowedIntervals),
-      ),
-    );
-  }
-
-  /** {@link SpatialIdSet.reconstructedTimeRanges} を、集合全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public async flatSingleIds(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<SingleId[]> {
-    return decodeSingleIds(
-      await this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-    );
+  /** 集合の中身を返す。ファイル全体を読む。 */
+  public async iter(): Promise<SpatialIdIter<FlexId>> {
+    return new SpatialIdIter(await this.owner.raw.ids());
   }
 
   /** ファイルに記録された {@link FlexId} の数。ファイル全体を読む。 */

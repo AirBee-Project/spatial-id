@@ -252,30 +252,45 @@ describe("SpatialIdSet の時間方向の読み出し", () => {
     id.timeWith(Interval.HOUR, 1),
   ]);
 
-  it("reconstructedTimeRanges は時間方向につなげる", () => {
-    expect(set.reconstructedTimeRanges().map(String)).toEqual([
+  it("時間方向につなげて返す", () => {
+    expect(Array.from(set, String)).toEqual(["12/0/3638/1614_7200/0"]);
+    expect(
+      Array.from(set.iter().timeRelabel(AllowedIntervals.calendar()), String),
+    ).toEqual(["12/0/3638/1614_3600/0:1"]);
+    expect([...set.iter().flexIds()].length).toBeGreaterThan(1);
+  });
+
+  it("全時間の要素を先に、時間で分割された要素を最後に返す", () => {
+    const mixed = new SpatialIdSet([
+      id.timeWith(Interval.HOUR, 0),
+      id.timeWith(Interval.HOUR, 1),
+      SingleId.create(12, -1, 3638, 1614),
+    ]);
+    expect(Array.from(mixed, String)).toEqual([
+      "12/-1/3638/1614",
+      "12/0/3638/1614_7200/0",
+    ]);
+  });
+
+  it("singleIds は SingleId に展開する", () => {
+    expect(Array.from(set.iter().singleIds(), String)).toEqual([
       "12/0/3638/1614_7200/0",
     ]);
     expect(
-      set.reconstructedTimeRanges(AllowedIntervals.calendar()).map(String),
-    ).toEqual(["12/0/3638/1614_3600/0:1"]);
+      Array.from(
+        set.iter().timeRelabel(AllowedIntervals.calendar()).singleIds(),
+        String,
+      ),
+    ).toEqual(["12/0/3638/1614_3600/0", "12/0/3638/1614_3600/1"]);
+    expect([...set.iter().singleIds()][0]).toBeInstanceOf(SingleId);
   });
 
-  it("flatSingleIds は SingleId に展開する", () => {
-    expect(set.flatSingleIds().map(String)).toEqual(["12/0/3638/1614_7200/0"]);
-    expect(set.flatSingleIds(AllowedIntervals.calendar()).map(String)).toEqual([
-      "12/0/3638/1614_3600/0",
-      "12/0/3638/1614_3600/1",
-    ]);
-    expect(set.flatSingleIds()[0]).toBeInstanceOf(SingleId);
-  });
-
-  it("flatSingleIds は最大ズームレベルにそろえる", () => {
+  it("singleIds は最大ズームレベルにそろえる", () => {
     const mixed = new SpatialIdSet([
       SingleId.create(3, 0, 1, 1),
       SingleId.create(4, 0, 0, 0),
     ]);
-    const ids = mixed.flatSingleIds();
+    const ids = [...mixed.iter().singleIds()];
     expect(ids).toHaveLength(9);
     expect(ids.every((s) => s.toString().startsWith("4/"))).toBe(true);
   });

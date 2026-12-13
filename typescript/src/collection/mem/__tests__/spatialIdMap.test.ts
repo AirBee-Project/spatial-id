@@ -298,26 +298,29 @@ describe("SpatialIdMap の時間方向の読み出し", () => {
       [id.timeWith(Interval.HOUR, 1), 1],
       [id.timeWith(Interval.HOUR, 2), 2],
     ]);
-    const ranges = map
-      .reconstructedTimeRanges(AllowedIntervals.calendar())
-      .map(([r, v]) => [r.toString(), v]);
+    const ranges = Array.from(
+      map.iter().timeRelabel(AllowedIntervals.calendar()),
+      ([r, v]) => [r.toString(), v],
+    );
     expect(ranges).toContainEqual(["12/0/3638/1614_3600/0:1", 1]);
     expect(ranges).toContainEqual(["12/0/3638/1614_3600/2", 2]);
     expect(ranges).toHaveLength(2);
   });
 
-  it("flatSingleIds は SingleId と値に展開する", () => {
+  it("singleIds は SingleId と値に展開する", () => {
     const map = new SpatialIdMap([
       [id.timeWith(Interval.HOUR, 0), "a"],
       [id.timeWith(Interval.HOUR, 1), "a"],
     ]);
-    const entries = map.flatSingleIds(AllowedIntervals.calendar());
+    const entries = [
+      ...map.iter().timeRelabel(AllowedIntervals.calendar()).singleIds(),
+    ];
     expect(entries.map(([s, v]) => [s.toString(), v])).toEqual([
       ["12/0/3638/1614_3600/0", "a"],
       ["12/0/3638/1614_3600/1", "a"],
     ]);
     expect(entries[0]?.[0]).toBeInstanceOf(SingleId);
-    expect(map.flatSingleIds().map(([s]) => s.toString())).toEqual([
+    expect(Array.from(map.iter().singleIds(), ([s]) => s.toString())).toEqual([
       "12/0/3638/1614_7200/0",
     ]);
   });

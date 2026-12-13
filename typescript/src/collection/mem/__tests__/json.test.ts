@@ -14,7 +14,7 @@ const envelope = {
 
 /** 内部の分け方によらず比べられるよう、時間方向をつなげた ID の文字列にする。 */
 function contents(set: SpatialIdSet): string[] {
-  return set.reconstructedTimeRanges().map(String).sort();
+  return Array.from(set, String).sort();
 }
 
 /** 文字列を経由して往復させる。 */

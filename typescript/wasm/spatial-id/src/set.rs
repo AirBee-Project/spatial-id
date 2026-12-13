@@ -1,4 +1,4 @@
-use crate::codec::{decode, decode_intervals, encode_ids};
+use crate::codec::{decode, encode_ids};
 use crate::map::SpatialIdMap;
 use spatial_id::collection::mem::SpatialIdSet as Set;
 use wasm_bindgen::prelude::*;
@@ -50,30 +50,6 @@ impl SpatialIdSet {
         Ok(encode_ids(
             self.0.spatial_face_neighbors(decode(id)?).flex_ids(),
         ))
-    }
-
-    #[wasm_bindgen(js_name = reconstructedTimeRanges)]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Vec<f64>, JsError> {
-        let iter = self.0.iter();
-        Ok(match decode_intervals(allowed_intervals)? {
-            Some(units) => encode_ids(iter.time_relabel(&units)),
-            None => encode_ids(iter),
-        })
-    }
-
-    #[wasm_bindgen(js_name = flatSingleIds)]
-    pub fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Vec<f64>, JsError> {
-        let iter = self.0.iter();
-        Ok(match decode_intervals(allowed_intervals)? {
-            Some(units) => encode_ids(iter.time_relabel(&units).single_ids()),
-            None => encode_ids(iter.single_ids()),
-        })
     }
 
     pub fn union(&self, other: &SpatialIdSet) -> SpatialIdSet {

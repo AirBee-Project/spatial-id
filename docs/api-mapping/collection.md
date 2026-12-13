@@ -20,12 +20,10 @@
 | 重なる部分を切り取って削除し返す | `remove(target)` | `remove(target)` | — | `remove(id)` | — |
 | 重なる要素を切り取らずに削除し返す | `remove_overlapping(target)` | — | — | `removeOverlapping(id)` | — |
 | 面で接する要素を取得する | `spatial_face_neighbors(target)` | — | — | `spatialFaceNeighbors(id)` | — |
-| 時間方向に同値の要素を結合して読み出す | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructedTimeRanges(allowed)` | `reconstructedTimeRanges(allowed)` |
-| 全要素を `SingleId` に展開して読み出す | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flatSingleIds(allowed)` | `flatSingleIds(allowed)` |
 | 和集合を作る | `union(other)` | — | — | `union(other)` | — |
 | 積集合を作る | `intersection(other)` | — | — | `intersection(other)` | — |
 | 差集合を作る | `difference(other)` | — | — | `difference(other)` | — |
-| 全要素を走査する | `iter()`, `IntoIterator` | `iter()`, `IntoIterator` | — | `iter()`, `[Symbol.iterator]()` | — |
+| 全要素を走査する | `iter()`, `IntoIterator` | `iter()`, `IntoIterator` | `iter()` | `iter()`, `[Symbol.iterator]()` | `iter()` |
 | 要素数を返す | `count()` | `count()` | `count()` | `count()` | `count()` |
 | 空かどうかを判定する | `is_empty()` | `is_empty()` | `is_empty()` | `isEmpty()` | `isEmpty()` |
 | 格納されている最大ズームレベルを返す | `max_zoomlevel()` | `max_zoomlevel()` | `max_zoomlevel()` | — | — |
@@ -53,12 +51,10 @@
 | 重なる部分を切り取って削除し返す | `remove(target)` | `remove(target)` | — | `remove(id)` | — |
 | 重なる要素を切り取らずに削除し返す | `remove_overlapping(target)` | — | — | `removeOverlapping(id)` | — |
 | 面で接する要素を取得する | `spatial_face_neighbors(target)` | — | — | `spatialFaceNeighbors(id)` | — |
-| 時間方向に連続する要素を結合して読み出す | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructedTimeRanges(allowed)` | `reconstructedTimeRanges(allowed)` |
-| 全要素を `SingleId` に展開して読み出す | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flatSingleIds(allowed)` | `flatSingleIds(allowed)` |
 | 和集合を作る | `\|` (`BitOr`) | — | — | `union(other)` | — |
 | 積集合を作る | `&` (`BitAnd`) | — | — | `intersection(other)` | — |
 | 差集合を作る | `-` (`Sub`) | — | — | `difference(other)` | — |
-| 全要素を走査する | `iter()`, `IntoIterator` | `iter()`, `IntoIterator` | — | `iter()`, `[Symbol.iterator]()` | — |
+| 全要素を走査する | `iter()`, `IntoIterator` | `iter()`, `IntoIterator` | `iter()` | `iter()`, `[Symbol.iterator]()` | `iter()` |
 | 要素数を返す | `count()` | `count()` | `count()` | `count()` | `count()` |
 | 空かどうかを判定する | `is_empty()` | `is_empty()` | `is_empty()` | `isEmpty()` | `isEmpty()` |
 | 格納されている最大ズームレベルを返す | `max_zoomlevel()` | `max_zoomlevel()` | `max_zoomlevel()` | — | — |
@@ -74,6 +70,7 @@
 
 | 働き | Rust | TypeScript |
 |---|---|---|
-| `RangeId`（既定）として走査する | `Iterator` | `[Symbol.iterator]()` |
+| 時間方向に結合した `RangeId`（既定）として走査する | `Iterator`, `Stream`（クエリの非同期評価） | `[Symbol.iterator]()` |
+| 結合した区間の単位を候補から選ぶ | `time_relabel(allowed)` | `timeRelabel(allowed)` |
 | 内部の `FlexId` のまま走査する | `flex_ids()` | `flexIds()` |
-| `SingleId` に展開して走査する | `single_ids()` | `singleIds()` |
+| 最も高いズームレベルにそろえた `SingleId` に展開して走査する | `single_ids()` | `singleIds()` |

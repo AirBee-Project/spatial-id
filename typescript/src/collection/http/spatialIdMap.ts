@@ -1,16 +1,9 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
-import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
-import type { AllowedIntervals } from "../../time/allowedIntervals.js";
 import { SpatialIdIter } from "../iter.js";
 import type { SpatialIdValue } from "../mem/spatialIdMap.js";
 import {
-  decodeEntries,
-  decodeIds,
-  decodeSingleIds,
   encodeId,
-  encodeIntervals,
   type RawHttpMap,
   RawOwner,
   resolveUrl,
@@ -109,29 +102,13 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   }
 
   /**
-   * 時間方向に隣り合う同じ値の ID をつなげた {@link RangeId} を、値と組にして返す。ファイル全体を読む。
+   * マップの中身を返す。ファイル全体を読む。
    *
-   * `allowedIntervals` の扱いは {@link collection/mem!SpatialIdMap.reconstructedTimeRanges} と同じ。
+   * @throws `RangeError` 整数の値が `Number.MAX_SAFE_INTEGER` を超えるとき
+   * @throws `Error` 取得に失敗したとき、またはファイルが開いたあとに置き換えられたとき
    */
-  public async reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<[RangeId, V][]> {
-    return decodeEntries(
-      await this.owner.raw.reconstructedTimeRanges(
-        encodeIntervals(allowedIntervals),
-      ),
-      decodeIds,
-    );
-  }
-
-  /** {@link SpatialIdMap.reconstructedTimeRanges} を、マップ全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public async flatSingleIds(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<[SingleId, V][]> {
-    return decodeEntries(
-      await this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-      decodeSingleIds,
-    );
+  public async iter(): Promise<SpatialIdIter<[FlexId, V]>> {
+    return new SpatialIdIter(await this.owner.raw.entries());
   }
 
   /** ファイルに記録された {@link FlexId} の数。ファイル全体を読む。 */

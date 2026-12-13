@@ -5,6 +5,7 @@
 mod codec;
 mod geometry;
 mod http;
+mod iter;
 mod map;
 mod query;
 mod set;
@@ -16,6 +17,7 @@ static ALLOCATOR: talc::wasm_sharded::ShardedTalc = talc::wasm_sharded::ShardedT
 
 pub use geometry::*;
 pub use http::{HttpSpatialIdMap, HttpSpatialIdSet};
+pub use iter::time_merge;
 pub use map::SpatialIdMap;
 pub use query::Query;
 pub use set::SpatialIdSet;

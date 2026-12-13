@@ -4,8 +4,8 @@
 //! - FlexId で返す ID: `[fz, f, xz, x, yz, y, tz, t]`
 //! - SingleId で返す ID: `[z, f, x, y, i, t]`
 //!
-//! コレクションと Query の取得結果は FlexId で返し、RangeId と SingleId への変換は TS 側で行う。
-//! 時間の再構成（`reconstructedTimeRanges`）は RangeId、`flatSingleIds` は SingleId で返す。
+//! コレクションと Query の取得結果は FlexId で返す。時間で分割された FlexId がなければ RangeId への変換は TS 側で行い、
+//! あれば [`time_merge`](crate::time_merge) で結合した RangeId か SingleId に直す。
 //!
 //! 複数の ID を返すときは、1つ分の数値列を連ねる。
 //! `AllowedIntervals` は候補の秒数の列で受け取り、省略すると `None` として扱う。
@@ -33,6 +33,15 @@ pub(crate) fn decode(id: &[f64]) -> Result<RangeId, JsError> {
     )
     .and_then(|id| id.time_with(i as u64, [t0 as u64, t1 as u64]))
     .map_err(to_js_error)
+}
+
+pub(crate) fn decode_flex(id: &[f64]) -> Result<FlexId, JsError> {
+    let &[fz, f, xz, x, yz, y, tz, t] = id else {
+        return Err(JsError::new("a flex id must have 8 numbers"));
+    };
+    FlexId::new(fz as u8, f as i32, xz as u8, x as u32, yz as u8, y as u32)
+        .and_then(|id| id.time_with_segment(tz as u8, t as u64))
+        .map_err(to_js_error)
 }
 
 /// 連ねた数値列を、1つ分ずつ [`decode`] する。

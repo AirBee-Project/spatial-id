@@ -550,7 +550,7 @@ jobs:
           import { Query } from "@airbee-project/spatial-id/query";
           export const id: SingleId = Coordinate.create(35, 139, 0).singleId(20);
           export const set = new SpatialIdSet([id.timeWith(Interval.HOUR, 0)]);
-          export const ranges = set.reconstructedTimeRanges(AllowedIntervals.calendar());
+          export const ranges = [...set.iter().timeRelabel(AllowedIntervals.calendar())];
           export const map = new SpatialIdMap([[id, 1]]);
           export const q: Query<number> = Query.from(map).shiftX(20, 1);
           export const remote: Promise<HttpSpatialIdMap<number>> = HttpSpatialIdMap.open("https://example.com/a.sid", "uint32");

@@ -2,14 +2,13 @@
 //!
 //! 読み出しはすべて Promise を返す。開いたコレクションは `Arc` で持ち、読み出し中の Promise と共有する。
 
-use crate::codec::{Encode, decode, decode_intervals, encode_entries, encode_ids, to_js_error};
+use crate::codec::{Encode, decode, encode_entries, encode_ids, to_js_error};
 use crate::query::QueryNode;
 use crate::value::{Failure, Value};
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use js_sys::{Array, Float64Array, Promise, RangeError, TypeError};
 use spatial_id::collection::{SpatialIdIter, http};
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
-use spatial_id::time::AllowedIntervals;
 use spatial_id::{FlexId, RangeId};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -109,11 +108,7 @@ trait RemoteMap {
         overlapping: bool,
     ) -> LocalBoxFuture<'static, Result<Array, JsValue>>;
 
-    fn fetch_time_ranges(
-        self: Arc<Self>,
-        intervals: Option<AllowedIntervals>,
-        flat: bool,
-    ) -> LocalBoxFuture<'static, Result<Array, JsValue>>;
+    fn fetch_entries(self: Arc<Self>) -> LocalBoxFuture<'static, Result<Array, JsValue>>;
 
     fn fetch_count(self: Arc<Self>) -> LocalBoxFuture<'static, Result<usize, JsValue>>;
 
@@ -140,24 +135,9 @@ impl<V: Primitive> RemoteMap for http::SpatialIdMap<V> {
         .boxed_local()
     }
 
-    fn fetch_time_ranges(
-        self: Arc<Self>,
-        intervals: Option<AllowedIntervals>,
-        flat: bool,
-    ) -> LocalBoxFuture<'static, Result<Array, JsValue>> {
-        async move {
-            let iter = self.iter().await.map_err(to_js_error)?;
-            let iter = match &intervals {
-                Some(units) => iter.time_relabel(units),
-                None => iter,
-            };
-            if flat {
-                V::encode_entries(iter.single_ids())
-            } else {
-                V::encode_entries(iter)
-            }
-        }
-        .boxed_local()
+    fn fetch_entries(self: Arc<Self>) -> LocalBoxFuture<'static, Result<Array, JsValue>> {
+        async move { V::encode_entries(self.iter().await.map_err(to_js_error)?.flex_ids()) }
+            .boxed_local()
     }
 
     fn fetch_count(self: Arc<Self>) -> LocalBoxFuture<'static, Result<usize, JsValue>> {
@@ -184,16 +164,6 @@ impl HttpSpatialIdMap {
 
     fn fetch(&self, id: &[f64], overlapping: bool) -> Result<Promise, JsError> {
         let entries = self.0.clone().fetch(decode(id)?, overlapping);
-        Ok(future_to_promise(entries.map(|r| r.map(JsValue::from))))
-    }
-
-    fn fetch_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-        flat: bool,
-    ) -> Result<Promise, JsError> {
-        let intervals = decode_intervals(allowed_intervals)?;
-        let entries = self.0.clone().fetch_time_ranges(intervals, flat);
         Ok(future_to_promise(entries.map(|r| r.map(JsValue::from))))
     }
 }
@@ -238,23 +208,10 @@ impl HttpSpatialIdMap {
         self.fetch(id, true)
     }
 
-    #[wasm_bindgen(
-        js_name = reconstructedTimeRanges,
-        unchecked_return_type = "Promise<[Float64Array, unknown[]]>"
-    )]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Promise, JsError> {
-        self.fetch_time_ranges(allowed_intervals, false)
-    }
-
-    #[wasm_bindgen(
-        js_name = flatSingleIds,
-        unchecked_return_type = "Promise<[Float64Array, unknown[]]>"
-    )]
-    pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Promise, JsError> {
-        self.fetch_time_ranges(allowed_intervals, true)
+    /// 全ての要素を `[FlexId の数値列, 値の配列]` で返す。ファイル全体を読む。
+    #[wasm_bindgen(unchecked_return_type = "Promise<[Float64Array, unknown[]]>")]
+    pub fn entries(&self) -> Promise {
+        future_to_promise(self.0.clone().fetch_entries().map(|r| r.map(JsValue::from)))
     }
 
     #[wasm_bindgen(unchecked_return_type = "Promise<number>")]
@@ -307,36 +264,13 @@ impl HttpSpatialIdSet {
         self.fetch(id, true)
     }
 
-    #[wasm_bindgen(
-        js_name = reconstructedTimeRanges,
-        unchecked_return_type = "Promise<Float64Array>"
-    )]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Promise, JsError> {
-        let (set, intervals) = (self.0.clone(), decode_intervals(allowed_intervals)?);
-        Ok(future_to_promise(async move {
-            let iter = set.iter().await.map_err(to_js_error)?;
-            let ranges = match &intervals {
-                Some(units) => encode_ids(iter.time_relabel(units)),
-                None => encode_ids(iter),
-            };
-            Ok(Float64Array::from(ranges.as_slice()).into())
-        }))
-    }
-
-    #[wasm_bindgen(js_name = flatSingleIds, unchecked_return_type = "Promise<Float64Array>")]
-    pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Promise, JsError> {
-        let (set, intervals) = (self.0.clone(), decode_intervals(allowed_intervals)?);
-        Ok(future_to_promise(async move {
-            let iter = set.iter().await.map_err(to_js_error)?;
-            let ids = match &intervals {
-                Some(units) => encode_ids(iter.time_relabel(units).single_ids()),
-                None => encode_ids(iter.single_ids()),
-            };
-            Ok(Float64Array::from(ids.as_slice()).into())
-        }))
+    /// 全ての要素を FlexId の数値列で返す。ファイル全体を読む。
+    #[wasm_bindgen(unchecked_return_type = "Promise<Float64Array>")]
+    pub fn ids(&self) -> Promise {
+        let set = self.0.clone();
+        future_to_promise(
+            async move { Ok(Self::encode(set.iter().await.map_err(to_js_error)?).into()) },
+        )
     }
 
     #[wasm_bindgen(unchecked_return_type = "Promise<number>")]

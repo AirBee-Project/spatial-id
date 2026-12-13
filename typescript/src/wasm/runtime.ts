@@ -21,6 +21,7 @@ import {
   geometrySolidCoverSingleIds as singleSolidCoverSingleIds,
   geometrySolidValidate as singleSolidValidate,
   geometrySphereCoverSingleIds as singleSphereCoverSingleIds,
+  timeMerge as singleTimeMerge,
   geometryTriangleArea as singleTriangleArea,
   geometryTriangleCoverSingleIds as singleTriangleCoverSingleIds,
   geometryTubeCoverSingleIds as singleTubeCoverSingleIds,
@@ -36,10 +37,6 @@ export interface RawMap {
   getOverlapping(id: Float64Array): [Float64Array, unknown[]];
   removeOverlapping(id: Float64Array): [Float64Array, unknown[]];
   spatialFaceNeighbors(id: Float64Array): [Float64Array, unknown[]];
-  reconstructedTimeRanges(
-    allowedIntervals?: Float64Array,
-  ): [Float64Array, unknown[]];
-  flatSingleIds(allowedIntervals?: Float64Array): [Float64Array, unknown[]];
   union(other: RawMap): RawMap;
   intersection(other: RawMap): RawMap;
   difference(other: RawMap): RawMap;
@@ -57,8 +54,6 @@ export interface RawSet {
   getOverlapping(id: Float64Array): Float64Array;
   removeOverlapping(id: Float64Array): Float64Array;
   spatialFaceNeighbors(id: Float64Array): Float64Array;
-  reconstructedTimeRanges(allowedIntervals?: Float64Array): Float64Array;
-  flatSingleIds(allowedIntervals?: Float64Array): Float64Array;
   union(other: RawSet): RawSet;
   intersection(other: RawSet): RawSet;
   difference(other: RawSet): RawSet;
@@ -72,12 +67,7 @@ export interface RawHttpMap {
   free(): void;
   get(id: Float64Array): Promise<[Float64Array, unknown[]]>;
   getOverlapping(id: Float64Array): Promise<[Float64Array, unknown[]]>;
-  reconstructedTimeRanges(
-    allowedIntervals?: Float64Array,
-  ): Promise<[Float64Array, unknown[]]>;
-  flatSingleIds(
-    allowedIntervals?: Float64Array,
-  ): Promise<[Float64Array, unknown[]]>;
+  entries(): Promise<[Float64Array, unknown[]]>;
   count(): Promise<number>;
   isEmpty(): boolean;
 }
@@ -86,10 +76,7 @@ export interface RawHttpSet {
   free(): void;
   get(id: Float64Array): Promise<Float64Array>;
   getOverlapping(id: Float64Array): Promise<Float64Array>;
-  reconstructedTimeRanges(
-    allowedIntervals?: Float64Array,
-  ): Promise<Float64Array>;
-  flatSingleIds(allowedIntervals?: Float64Array): Promise<Float64Array>;
+  ids(): Promise<Float64Array>;
   count(): Promise<number>;
   isEmpty(): boolean;
 }
@@ -145,6 +132,12 @@ export interface WasmBackend {
     open(url: string, valueType: string): Promise<RawHttpMap>;
   };
   readonly HttpSpatialIdSet: { open(url: string): Promise<RawHttpSet> };
+  readonly timeMerge: (
+    ids: Float64Array,
+    keys: Uint32Array | undefined,
+    intervals: Float64Array | undefined,
+    single: boolean,
+  ) => [Float64Array, Uint32Array];
   readonly geometryLineCoverSingleIds: (
     coords: Float64Array,
     z: number,
@@ -278,6 +271,7 @@ export function wasm(): WasmBackend {
     SpatialIdSet: SingleSet,
     HttpSpatialIdMap: SingleHttpMap,
     HttpSpatialIdSet: SingleHttpSet,
+    timeMerge: singleTimeMerge as WasmBackend["timeMerge"],
     geometryLineCoverSingleIds: singleLineCoverSingleIds,
     geometryTriangleArea: singleTriangleArea,
     geometryTriangleCoverSingleIds: singleTriangleCoverSingleIds,
@@ -311,6 +305,7 @@ async function initParallel(threads: number): Promise<boolean> {
         SpatialIdSet,
         HttpSpatialIdMap,
         HttpSpatialIdSet,
+        timeMerge,
         geometryLineCoverSingleIds,
         geometryTriangleArea,
         geometryTriangleCoverSingleIds,
@@ -339,6 +334,7 @@ async function initParallel(threads: number): Promise<boolean> {
       SpatialIdSet,
       HttpSpatialIdMap,
       HttpSpatialIdSet,
+      timeMerge: timeMerge as WasmBackend["timeMerge"],
       geometryLineCoverSingleIds,
       geometryTriangleArea,
       geometryTriangleCoverSingleIds,
