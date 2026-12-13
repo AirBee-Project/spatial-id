@@ -14,14 +14,14 @@ map.insert(SingleId::new(20, 9, 931389, 412900)?, 30);
 map.insert(SingleId::new(20, 9, 931390, 412900)?, 80);
 map.insert(SingleId::new(20, 9, 931391, 412900)?, 100);
 
-// 値が 50 以上の部分だけを残す
-let high: SpatialIdMap<_> = map
+// X 方向へ 1 セル平行移動する
+let shifted: SpatialIdMap<_> = map
     .query()
-    .filter_values(|v| *v >= 50)
+    .shift_x(20, 1)
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, v) in high.flat_single_ids(None) {
+for (id, v) in shifted.flat_single_ids(None) {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -29,8 +29,9 @@ for (id, v) in high.flat_single_ids(None) {
 ```
 
 ```console
-(20/9/931390/412900, 80),
-(20/9/931391/412900, 100),
+(20/9/931390/412900, 30),
+(20/9/931391/412900, 80),
+(20/9/931392/412900, 100),
 ```
 
 `query()` は元のコレクションを消費する。元のデータを残しておきたいときは、`map.clone().query()` のように複製してから始める。
@@ -66,7 +67,7 @@ for (id, v) in part.flat_single_ids(None) {
 
 # 単項演算
 
-1つの Query に対して平行移動・押し出し・集約・絞り込みなどを行う演算である。
+1つの Query に対して平行移動・押し出し・減衰・集約を行う演算である。
 
 ## `shift_*`
 
@@ -293,9 +294,9 @@ let bldg_risk = bldg
 let risk: SpatialIdMap<_> = bldg_risk
     .merge(tran_risk, Max)
     .zoom_out_fxy(23, Average)
-    .filter_values(|v| (0..100).contains(v))
     .get(..)
-    .collect::<Result<_, _>>()?;
+    .collect::<Result<SpatialIdMap<_>, _>>()?
+    .filter_range(0..100);
 
 std::fs::write("riskmap.json", serde_json::to_string(&risk)?)?;
 # Ok(())

@@ -25,7 +25,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
 impl<V: SafeValue + 'static> QueryNode<V> {
     pub(crate) fn validate(&self) -> Result<(), Error> {
         match self {
-            QueryNode::Source(s) => s.validate(),
+            QueryNode::Source(_) => Ok(()),
             QueryNode::Unary(op, input) => {
                 input.validate()?;
                 op.validate()
@@ -63,7 +63,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(..)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -78,7 +78,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(SingleId::new(20, 0, 100, 0)?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -91,7 +91,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(RangeId::new(20, [0, 3], [100, 199], [0, 99])?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -104,7 +104,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(FlexId::new(20, 0, 18, 25, 18, 0)?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -121,7 +121,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// let b = SingleId::new(20, 0, 101, 0)?;
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get([a, b])
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -136,7 +136,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// let targets = vec![a, b];
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(targets)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -150,7 +150,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let targets = vec![SingleId::new(20, 0, 100, 0)?, SingleId::new(20, 0, 101, 0)?];
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(&targets[..])
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -170,22 +170,21 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(..)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
     ///
-    /// [`SpatialIdSet`](crate::SpatialIdSet) で受け取る。値が `()` の結果だけを集められるので、値を捨てるときは `()` に写す。
+    /// [`SpatialIdSet`](crate::SpatialIdSet) で受け取る。値が `()` の結果だけを集められる。
     ///
     /// ```
     /// # use spatial_id::collection::mem::{SpatialIdMap, SpatialIdSet};
     /// # use spatial_id::query::Source;
-    /// # let table = SpatialIdMap::<u32>::new();
+    /// # let table = SpatialIdMap::<()>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
-    ///     .map_values(|_| ())
+    ///     .shift_x(20, 1)
     ///     .get(..)
     ///     .collect::<Result<SpatialIdSet, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -200,7 +199,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// use futures_util::TryStreamExt;
     /// # async fn run() -> Result<(), spatial_id::Error> {
     /// # let table = SpatialIdMap::<u32>::new();
-    /// let query = table.query().filter_values(|v| (10..20).contains(v));
+    /// let query = table.query().shift_x(20, 1);
     /// let result: SpatialIdMap<u32> = query.get(..).try_collect().await?;
     /// # Ok(())
     /// # }
@@ -212,7 +211,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # use spatial_id::collection::mem::SpatialIdMap;
     /// # use spatial_id::query::Source;
     /// # let table = SpatialIdMap::<u32>::new();
-    /// for item in table.query().filter_values(|v| (10..20).contains(v)).get(..) {
+    /// for item in table.query().shift_x(20, 1).get(..) {
     ///     let (id, value) = item?;
     /// }
     /// # Ok::<(), spatial_id::Error>(())
@@ -233,7 +232,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # use spatial_id::collection::mem::SpatialIdMap;
     /// # use spatial_id::query::Source;
     /// # let table = SpatialIdMap::<u32>::new();
-    /// let query = table.query().filter_values(|v| (10..20).contains(v));
+    /// let query = table.query().shift_x(20, 1);
     /// let output = query.get(..);
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
@@ -254,7 +253,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get_overlapping(SingleId::new(20, 0, 100, 0)?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -279,13 +278,12 @@ impl<V: SafeValue + 'static> QueryNode<V> {
             QueryNode::Unary(op, input) => op.run(input.stream_within(op.input_bounds(bounds))?),
             QueryNode::Binary(op, lhs, rhs) => {
                 let lhs_bounds = bounds.clone();
-                // wasm32 では非 Send な JS コールバックを呼び出し元スレッドに留めるため、別スレッドへ分岐しない。
-                #[cfg(all(feature = "rayon", not(target_arch = "wasm32")))]
+                #[cfg(feature = "rayon")]
                 let (l, r) = rayon::join(
                     || lhs.stream_within(lhs_bounds),
                     || rhs.stream_within(bounds),
                 );
-                #[cfg(not(all(feature = "rayon", not(target_arch = "wasm32"))))]
+                #[cfg(not(feature = "rayon"))]
                 let (l, r) = (lhs.stream_within(lhs_bounds), rhs.stream_within(bounds));
                 op.run(l?, r?)
             }

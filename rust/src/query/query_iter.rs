@@ -47,34 +47,6 @@ impl<'a, V> QueryIter<'a, V> {
         };
         Self(Box::new(iter))
     }
-
-    /// 要素ごとに独立な変換 `f` を、順序を保ったまま適用する。`Ok(None)` を返した要素は取り除き、[`Err`] で打ち切る。
-    pub(crate) fn try_filter_map_ordered<U: Send + 'a>(
-        self,
-        f: impl Fn(FlexId, V) -> Result<Option<U>, Error> + Send + 'a,
-    ) -> QueryIter<'a, U>
-    where
-        V: Send + 'a,
-    {
-        let mut iter = self.fuse();
-        let mut done = false;
-        QueryIter::new(core::iter::from_fn(move || {
-            if done {
-                return None;
-            }
-            for item in iter.by_ref() {
-                let mapped = item
-                    .and_then(|(id, value)| Ok(f(id, value)?.map(|u| (id, u))))
-                    .transpose();
-                if let Some(mapped) = mapped {
-                    done = mapped.is_err();
-                    return Some(mapped);
-                }
-            }
-            done = true;
-            None
-        }))
-    }
 }
 
 impl<V> Iterator for QueryIter<'_, V> {

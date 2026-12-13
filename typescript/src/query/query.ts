@@ -5,12 +5,7 @@ import {
   type SpatialIdValue,
 } from "../collection/mem/spatialIdMap.js";
 import { SpatialIdSet } from "../collection/mem/spatialIdSet.js";
-import {
-  decodeFlexIds,
-  encodeId,
-  type RawQuery,
-  wasm,
-} from "../collection/raw.js";
+import { encodeId, type RawQuery, wasm } from "../collection/raw.js";
 import type { FlexId } from "../spatial-id/flexId.js";
 import type { SpatialId } from "../spatial-id/spatialId.js";
 import { SpatialIdBase } from "../spatial-id/spatialIdBase.js";
@@ -80,12 +75,11 @@ const PATTERN: Readonly<Record<FalloffPattern, number>> = {
 
 // Wasm の Query が受け取る番号
 const AXIS = { f: 0, x: 1, y: 2 } as const;
-const TRANSFORM = { filter: 0, map: 1, filterMap: 2 } as const;
 
 type Axis = (typeof AXIS)[keyof typeof AXIS];
 
 /** Wasm の Query に、自身の入力と演算を後置記法で積む。 */
-type Emit = (raw: RawQuery) => void;
+type Emit = (raw: RawQuery, numeric: boolean) => void;
 
 /**
  * メモリ上のコレクションだけを入力にした {@link Query} の読み方。評価の結果をそのまま返す。
@@ -164,17 +158,6 @@ interface EvaluateOptions {
   signal?: AbortSignal;
 }
 
-function encodeTargets(targets: Targets): Float64Array | undefined {
-  if (targets === undefined) return undefined;
-  // RangeId などの ID 自身も FlexId の Iterable なので、ID かどうかを先に見る
-  const ids = targets instanceof SpatialIdBase ? [targets] : [...targets];
-  const out = new Float64Array(ids.length * 10);
-  ids.forEach((id, n) => {
-    out.set(encodeId(id), n * 10);
-  });
-  return out;
-}
-
 /**
  * {@link SpatialIdMap} を入力に、演算を組み合わせて変換するクエリ。
  *
@@ -193,8 +176,6 @@ function encodeTargets(targets: Targets): Float64Array | undefined {
  * 数値の演算（{@link Query.falloffX} など）と、数値の規則（`sum` など）は、値が `number` のときだけ使える。
  * 評価の途中で `number` でない値に出会うと、`TypeError` を投げる。
  * 結果が安全な整数（`Number.isSafeInteger`）の範囲を超えたときは、`RangeError` を投げる。
- * {@link Query.map} などで {@link SpatialIdValue} 以外の値（安全な整数でない `number` を含む）を返したときも、
- * 評価時に `TypeError` を投げる。
  *
  * @typeParam V 値の型。
  * @typeParam M 読み方。HTTP のコレクションを入力に含むと {@link ReadAsync} になり、評価の結果を Promise で返す。
@@ -206,12 +187,15 @@ export class Query<
   private readonly emit: Emit;
   /** 型の `M` は実行時には残らないので、評価の仕方を選ぶために持つ。 */
   private readonly async: boolean;
+  /** 数値の演算や数値の規則を含むか。Wasm 側の入力を `i64` で読むか決める。 */
+  private readonly numeric: boolean;
   // 型引数の M を構造に残し、ReadSync と ReadAsync の Query を区別させる
   declare private readonly mode: M;
 
-  private constructor(emit: Emit, async: boolean) {
+  private constructor(emit: Emit, async: boolean, numeric = false) {
     this.emit = emit;
     this.async = async;
+    this.numeric = numeric;
   }
 
   /**
@@ -239,9 +223,9 @@ export class Query<
     // 公開型に Wasm の値の型を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
     /* biome-ignore-start lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
     if (source instanceof HttpSpatialIdMap) {
-      return (raw) => raw.pushHttpMap(source["owner"].raw);
+      return (raw, numeric) => raw.pushHttpMap(source["owner"].raw, numeric);
     }
-    return (raw) => raw.pushMap(source["owner"].raw);
+    return (raw, numeric) => raw.pushMap(source["owner"].raw, numeric);
     /* biome-ignore-end lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
   }
 
@@ -252,25 +236,47 @@ export class Query<
     return new Query(Query.input(source), source instanceof HttpSpatialIdMap);
   }
 
-  private chain<U extends SpatialIdValue>(
-    op: (raw: RawQuery) => void,
-  ): Query<U, M> {
-    return new Query((raw) => {
-      this.emit(raw);
-      op(raw);
-    }, this.async);
+  private static encodeTargets(targets: Targets): Float64Array | undefined {
+    if (targets === undefined) return undefined;
+    // RangeId などの ID 自身も FlexId の Iterable なので、ID かどうかを先に見る
+    const ids = targets instanceof SpatialIdBase ? [targets] : [...targets];
+    const out = new Float64Array(ids.length * 10);
+    ids.forEach((id, n) => {
+      out.set(encodeId(id), n * 10);
+    });
+    return out;
+  }
+
+  private static isNumericPolicy(policy: MergePolicy): boolean {
+    return policy !== "overwrite" && policy !== "keepExisting";
+  }
+
+  private chain(op: (raw: RawQuery) => void, numeric = false): Query<V, M> {
+    return new Query(
+      (raw, asInt) => {
+        this.emit(raw, asInt);
+        op(raw);
+      },
+      this.async,
+      this.numeric || numeric,
+    );
   }
 
   private binary<S>(
     source: Source<SpatialIdValue>,
     op: (raw: RawQuery) => void,
+    numeric = false,
   ): Query<V, Join<M, ModeOf<S>>> {
     const other = Query.of(source);
-    return new Query((raw) => {
-      this.emit(raw);
-      other.emit(raw);
-      op(raw);
-    }, this.async || other.async);
+    return new Query(
+      (raw, asInt) => {
+        this.emit(raw, asInt);
+        other.emit(raw, asInt);
+        op(raw);
+      },
+      this.async || other.async,
+      this.numeric || other.numeric || numeric,
+    );
   }
 
   private shift(axis: Axis, z: number, index: number): Query<V, M> {
@@ -298,7 +304,10 @@ export class Query<
    * 値が数値でなければ、`policy` には `overwrite` か `keepExisting` だけを渡せる。
    */
   public zoomOutFxy(z: number, policy: PolicyFor<V>): Query<V, M> {
-    return this.chain((raw) => raw.zoomOutFxy(z, POLICY[policy]));
+    return this.chain(
+      (raw) => raw.zoomOutFxy(z, POLICY[policy]),
+      Query.isNumericPolicy(policy),
+    );
   }
 
   private extrude(
@@ -308,8 +317,9 @@ export class Query<
     end: number,
     policy: MergePolicy,
   ): Query<V, M> {
-    return this.chain((raw) =>
-      raw.extrude(axis, z, start, end, POLICY[policy]),
+    return this.chain(
+      (raw) => raw.extrude(axis, z, start, end, POLICY[policy]),
+      Query.isNumericPolicy(policy),
     );
   }
 
@@ -348,6 +358,7 @@ export class Query<
   }
 
   private falloff(
+    this: Query<number, M>,
     axis: Axis,
     z: number,
     radius: number,
@@ -361,8 +372,9 @@ export class Query<
           ? 1
           : 0;
     const pattern = PATTERN[options?.pattern ?? "linear"];
-    return this.chain((raw) =>
-      raw.falloff(axis, z, radius, direction, pattern, POLICY[policy]),
+    return this.chain(
+      (raw) => raw.falloff(axis, z, radius, direction, pattern, POLICY[policy]),
+      true,
     );
   }
 
@@ -405,54 +417,6 @@ export class Query<
     return this.falloff(AXIS.y, z, radius, policy, options);
   }
 
-  private transform<U extends SpatialIdValue>(
-    kind: number,
-    f: (id: FlexId, value: V) => unknown,
-  ): Query<U, M> {
-    return this.chain((raw) =>
-      raw.transform(kind, true, (id: Float64Array, value: V) =>
-        f(decodeFlexIds(id)[0] as FlexId, value),
-      ),
-    );
-  }
-
-  /**
-   * 各要素の {@link FlexId} と値を `f` に渡し、`true` を返した要素だけを残す。
-   *
-   * `f` に渡る {@link FlexId} は、同じ値を持つ領域の断片である。切れ方は中身や評価する範囲によって変わるので、
-   * `f` の結果が切れ方に左右されないようにする。値だけを見るなら {@link Query.filterValues} を使う。
-   */
-  public filter(f: (id: FlexId, value: V) => boolean): Query<V, M> {
-    return this.transform(TRANSFORM.filter, f);
-  }
-
-  /** 各要素の {@link FlexId} と値を `f` で写す。{@link FlexId} の扱いは {@link Query.filter} と同じ。 */
-  public map<U extends SpatialIdValue>(
-    f: (id: FlexId, value: V) => U,
-  ): Query<U, M> {
-    return this.transform(TRANSFORM.map, f);
-  }
-
-  /**
-   * 各要素の {@link FlexId} と値を `f` で写し、`undefined` を返した要素を取り除く。
-   * {@link FlexId} の扱いは {@link Query.filter} と同じ。
-   */
-  public filterMap<U extends SpatialIdValue>(
-    f: (id: FlexId, value: V) => U | undefined,
-  ): Query<U, M> {
-    return this.transform(TRANSFORM.filterMap, f);
-  }
-
-  /** 各値を `f` に渡し、`true` を返した要素だけを残す。 */
-  public filterValues(f: (value: V) => boolean): Query<V, M> {
-    return this.chain((raw) => raw.transform(TRANSFORM.filter, false, f));
-  }
-
-  /** 各値を `f` で写す。 */
-  public mapValues<U extends SpatialIdValue>(f: (value: V) => U): Query<U, M> {
-    return this.chain((raw) => raw.transform(TRANSFORM.map, false, f));
-  }
-
   /**
    * `other` と重ね合わせ、重なる部分の値を `policy` で1つにする。片側にしかない部分はそのまま残す。
    *
@@ -463,14 +427,18 @@ export class Query<
     other: S,
     policy: PolicyFor<V>,
   ): Query<V, Join<M, ModeOf<S>>> {
-    return this.binary<S>(other, (raw) => raw.merge(POLICY[policy]));
+    return this.binary<S>(
+      other,
+      (raw) => raw.merge(POLICY[policy]),
+      Query.isNumericPolicy(policy),
+    );
   }
 
   /** Wasm の Query を作って演算を積む。積む途中で失敗したら、作った Query を解放してから投げる。 */
   private build(): RawQuery {
     const raw = new (wasm().Query)();
     try {
-      this.emit(raw);
+      this.emit(raw, this.numeric);
     } catch (e) {
       raw.free();
       throw e;
@@ -516,10 +484,10 @@ export class Query<
   ): Output<M, SpatialIdIter<[FlexId, V]>> {
     return this.evaluate(
       options,
-      (raw) => new SpatialIdIter(raw.get(encodeTargets(targets), false)),
+      (raw) => new SpatialIdIter(raw.get(Query.encodeTargets(targets), false)),
       async (raw, signal) =>
         new SpatialIdIter(
-          await raw.getAsync(encodeTargets(targets), false, signal),
+          await raw.getAsync(Query.encodeTargets(targets), false, signal),
         ),
     );
   }
@@ -534,10 +502,10 @@ export class Query<
   ): Output<M, SpatialIdIter<[FlexId, V]>> {
     return this.evaluate(
       options,
-      (raw) => new SpatialIdIter(raw.get(encodeTargets(targets), true)),
+      (raw) => new SpatialIdIter(raw.get(Query.encodeTargets(targets), true)),
       async (raw, signal) =>
         new SpatialIdIter(
-          await raw.getAsync(encodeTargets(targets), true, signal),
+          await raw.getAsync(Query.encodeTargets(targets), true, signal),
         ),
     );
   }

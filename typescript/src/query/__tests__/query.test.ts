@@ -120,43 +120,6 @@ describe("Query の単項演算", () => {
   });
 });
 
-describe("Query の値の変換", () => {
-  it("mapValues は値を別の型へ写す", () => {
-    const out = Query.from(mapOf([[0, 1]]))
-      .mapValues((v) => `v${v}`)
-      .get();
-    expect([...row(out).values()]).toEqual(["v1"]);
-  });
-
-  it("filter と map は FlexId を受け取る", () => {
-    const map = mapOf([
-      [0, 1],
-      [1, 2],
-    ]);
-    const kept = Query.from(map)
-      .filter((id) => id.xIndex === 1)
-      .get();
-    expect(row(kept)).toEqual(new Map([[1, 2]]));
-    const mapped = Query.from(map)
-      .map((id, v) => id.xIndex * 10 + v)
-      .get();
-    expect(row(mapped)).toEqual(
-      new Map([
-        [0, 1],
-        [1, 12],
-      ]),
-    );
-  });
-
-  it("写した値に数値の演算を続けられる", () => {
-    const out = Query.from(new SpatialIdMap<string>([[at(100), "4"]]))
-      .mapValues(Number)
-      .falloffX(20, 2, "sum")
-      .get();
-    expect(row(out).get(99)).toBe(2);
-  });
-});
-
 describe("Query の二項演算", () => {
   const a = mapOf([
     [100, 7],
@@ -226,81 +189,11 @@ describe("Query の評価", () => {
   });
 
   it("数値の演算で、number でない値は TypeError を投げる", () => {
-    const strings = Query.from(mapOf([[0, 1]])).mapValues(String);
+    const strings = Query.from(new SpatialIdMap<string>([[at(0), "1"]]));
     expect(() =>
       // @ts-expect-error 文字列の Query では falloff を使えない
       strings.falloffX(20, 2, "sum").get(),
     ).toThrow(TypeError);
-  });
-
-  it("コールバックが投げた例外をそのまま投げ、以降の要素を評価しない", () => {
-    const error = new Error("boom");
-    const visited: number[] = [];
-    const many = mapOf([
-      [0, 1],
-      [1, 2],
-      [2, 3],
-    ]);
-    expect(() =>
-      Query.from(many)
-        .mapValues((v) => {
-          visited.push(v);
-          if (v === 1) throw error;
-          return v;
-        })
-        .get(),
-    ).toThrow(error);
-    expect(visited).toEqual([1]);
-  });
-
-  it("map が安全な整数でない数値を返した時点で評価を打ち切る", () => {
-    const visited: number[] = [];
-    const many = mapOf([
-      [0, 1],
-      [1, 2],
-      [2, 3],
-    ]);
-    expect(() =>
-      Query.from(many)
-        .mapValues((v) => {
-          visited.push(v);
-          return v / 2;
-        })
-        .get(),
-    ).toThrow(TypeError);
-    expect(visited).toEqual([1]);
-  });
-
-  it("map や filterMap がプリミティブ以外を返すと TypeError で評価を打ち切る", () => {
-    const visited: number[] = [];
-    const many = mapOf([
-      [0, 1],
-      [1, 2],
-      [2, 3],
-    ]);
-    expect(() =>
-      Query.from(many)
-        // @ts-expect-error オブジェクトは返せない
-        .mapValues((v) => {
-          visited.push(v);
-          return { v };
-        })
-        .get(),
-    ).toThrow(TypeError);
-    expect(visited).toEqual([1]);
-
-    visited.length = 0;
-    expect(() =>
-      Query.from(many)
-        // @ts-expect-error bigint は返せない
-        .filterMap((_, v) => {
-          visited.push(v);
-          if (v === 1) return undefined;
-          return 1n;
-        })
-        .get(),
-    ).toThrow(TypeError);
-    expect(visited).toEqual([1, 2]);
   });
 
   it("数値演算の結果が安全な整数を超えると RangeError で評価を打ち切る", () => {
@@ -352,13 +245,8 @@ describe("Query の型", () => {
     names.zoomOutFxy(19, "keepExisting");
   });
 
-  it("SpatialIdMap と Query の値型はプリミティブに限られる", () => {
+  it("SpatialIdMap の値型はプリミティブに限られる", () => {
     // @ts-expect-error オブジェクト型は SpatialIdMap の値にできない
     () => new SpatialIdMap<{ a: number }>();
-    const names = Query.from(new SpatialIdMap<string>());
-    // @ts-expect-error mapValues でオブジェクトは返せない
-    names.mapValues((s) => ({ s }));
-    // @ts-expect-error filterMap で bigint は返せない
-    names.filterMap(() => 1n);
   });
 });

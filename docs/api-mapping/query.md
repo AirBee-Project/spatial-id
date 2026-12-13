@@ -38,20 +38,7 @@
 
 ---
 
-## 3. 値と ID の変換
-
-| 働き | Rust | TypeScript |
-|---|---|---|
-| ID と値で絞り込む | — | `filter(f)` |
-| 値で絞り込む | `filter_values(f)` | `filterValues(f)` |
-| ID と値から値を写す | — | `map(f)` |
-| 値を写す | `map_values(f)` | `mapValues(f)` |
-| ID と値から値を写し、`None` / `undefined` の要素を取り除く | — | `filterMap(f)` |
-| 失敗しうる写像で ID と値から値を写す | `try_filter_map(f)` | — |
-
----
-
-## 4. 二項演算
+## 3. 二項演算
 
 | 働き | Rust | TypeScript |
 |---|---|---|
@@ -59,7 +46,7 @@
 
 ---
 
-## 5. 評価
+## 4. 評価
 
 | 働き | Rust | TypeScript |
 |---|---|---|
@@ -75,9 +62,9 @@
 
 ---
 
-## 6. 引数に渡す型・値
+## 5. 引数に渡す型・値
 
-### 6.1 `MergePolicy`
+### 5.1 `MergePolicy`
 
 | 働き | Rust | TypeScript |
 |---|---|---|
@@ -91,7 +78,7 @@
 
 TypeScript では、`"overwrite"` と `"keepExisting"` のほかは値が数値の `Query` でだけ使える。
 
-### 6.2 `FalloffPattern`
+### 5.2 `FalloffPattern`
 
 | 働き | Rust | TypeScript |
 |---|---|---|

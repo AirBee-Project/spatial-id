@@ -2,7 +2,6 @@ import { FlexId } from "../spatial-id/flexId.js";
 import type { SpatialId } from "../spatial-id/spatialId.js";
 import { TZoomLevel, ZoomLevel } from "../spatial-id/zoomLevel.js";
 import type { AllowedIntervals } from "../time/allowedIntervals.js";
-import { decodeAll } from "../wasm/runtime.js";
 
 export {
   decodeIds,
@@ -64,10 +63,6 @@ function flexIdFrom(at: (k: number) => number): FlexId {
     TZoomLevel.createUnchecked(at(6)),
     at(7),
   );
-}
-
-export function decodeFlexIds(values: Float64Array): FlexId[] {
-  return decodeAll(values, 8, flexIdFrom);
 }
 
 /** `values` の `n` 番目の {@link FlexId} だけを直す。全体を直さずに、取り出すときに1つずつ直すために使う。 */
