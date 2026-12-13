@@ -192,6 +192,21 @@ impl ToTokens for DiskEnum {
                         _ => ::core::result::Result::Err(::spatial_id::StorageError::Corrupt),
                     }
                 }
+
+                fn to_expr_value(&self) -> ::spatial_id::__private::ExprValue {
+                    ::spatial_id::__private::ExprValue::Enum(match self {
+                        #(Self::#variants => #indexes,)*
+                    })
+                }
+
+                fn from_expr_value(
+                    value: ::spatial_id::__private::ExprValue,
+                ) -> ::core::option::Option<Self> {
+                    match value {
+                        #(::spatial_id::__private::ExprValue::Enum(#indexes) => ::core::option::Option::Some(Self::#variants),)*
+                        _ => ::core::option::Option::None,
+                    }
+                }
             }
         });
     }

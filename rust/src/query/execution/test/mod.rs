@@ -1,3 +1,4 @@
+pub(crate) mod expr;
 pub(crate) mod get;
 
 use crate::{SingleId, Source, SpatialIdMap};

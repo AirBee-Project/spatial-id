@@ -250,3 +250,42 @@ describe("Query の型", () => {
     () => new SpatialIdMap<{ a: number }>();
   });
 });
+
+describe("Query の式言語 (filter / map)", () => {
+  it("filter で条件に合う要素だけを絞り込める", () => {
+    const map = mapOf([
+      [100, 5],
+      [101, 15],
+      [102, 25],
+    ]);
+    const out = Query.from(map).filter("value BETWEEN 10 AND 20").get();
+    expect(row(out)).toEqual(new Map([[101, 15]]));
+  });
+
+  it("map で値変換し、後続の数値演算へ繋げられる", () => {
+    const map = new SpatialIdMap<string>([
+      [at(100), "hi"],
+      [at(101), "hello"],
+    ]);
+    const out = Query.from(map)
+      .map("CAST(CHAR_LENGTH(value) AS int64)", "int64")
+      .falloffX(20, 1, "max")
+      .get();
+    expect(row(out)).toEqual(
+      new Map([
+        [99, 0],
+        [100, 2],
+        [101, 5],
+        [102, 0],
+      ]),
+    );
+  });
+
+  it("不正な構文や型不一致は評価前にエラーになる", () => {
+    const map = mapOf([[100, 1]]);
+    expect(() => Query.from(map).filter("value = 'abc'").validate()).toThrow();
+    expect(() =>
+      Query.from(map).map("CASE WHEN value > 0 THEN 1 END").validate(),
+    ).toThrow();
+  });
+});

@@ -99,6 +99,8 @@ export interface RawQuery {
     pattern: number,
     policy: number,
   ): void;
+  filter(expr: string): void;
+  map(expr: string, outputType?: string): void;
   merge(policy: number): void;
   validate(): void;
   get(

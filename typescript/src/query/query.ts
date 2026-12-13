@@ -50,6 +50,30 @@ type PolicyFor<V> = [V] extends [number]
   ? MergePolicy
   : "overwrite" | "keepExisting";
 
+/** {@link Query.map} の出力型として指定できる型名。 */
+export type ExprOutputType =
+  | "boolean"
+  | "uint8"
+  | "uint16"
+  | "uint32"
+  | "uint64"
+  | "int8"
+  | "int16"
+  | "int32"
+  | "int64"
+  | "string";
+
+/**
+ * 出力型名に対応する TypeScript の値型。
+ *
+ * @inline
+ */
+type ValueOfExprType<T extends ExprOutputType> = T extends "boolean"
+  ? boolean
+  : T extends "string"
+    ? string
+    : number;
+
 /**
  * 評価する範囲。1つの ID か、ID の並び。省くと全体を評価する。
  *
@@ -415,6 +439,42 @@ export class Query<
     options?: FalloffOptions,
   ): Query<number, M> {
     return this.falloff(AXIS.y, z, radius, policy, options);
+  }
+
+  /**
+   * MySQL 風の真偽値式で要素を絞り込む。
+   *
+   * 式の中で入力値は `value` として参照する。構文や型の不正は評価前（`validate()` または評価開始時）にエラーになる。
+   */
+  public filter(expr: string): Query<V, M> {
+    return this.chain((raw) => raw.filter(expr));
+  }
+
+  /**
+   * MySQL 風の式で各要素の値を変換する。
+   *
+   * 式の中で入力値は `value` として参照する。`outputType` を指定するとその型に向けて型推論・飽和変換を行う。
+   */
+  public map<T extends ExprOutputType>(
+    expr: string,
+    outputType: T,
+  ): Query<ValueOfExprType<T>, M>;
+  public map<O extends SpatialIdValue = SpatialIdValue>(
+    expr: string,
+  ): Query<O, M>;
+  public map(
+    expr: string,
+    outputType?: ExprOutputType,
+  ): Query<SpatialIdValue, M> {
+    return new Query(
+      (raw) => {
+        // map より上流の入力モードは map までの演算で決まるため、後続の数値演算の要求を上流へ伝播させない
+        this.emit(raw, this.numeric);
+        raw.map(expr, outputType);
+      },
+      this.async,
+      false,
+    );
   }
 
   /**
