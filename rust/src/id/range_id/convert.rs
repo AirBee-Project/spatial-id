@@ -38,7 +38,6 @@ impl From<&SingleId> for RangeId {
 
             // 単一の標準空間IDは両端が同じ範囲として表せるため、常に変換できる。
             i: id.i(),
-            #[cfg(feature = "temporal_id")]
             t: [id.t(), id.t()],
         }
     }
@@ -275,10 +274,7 @@ mod tests {
             state ^= state << 17;
             state % n
         };
-        #[cfg(feature = "temporal_id")]
         let times = ["", "_1800/3:7", "_7200/0", "_3600/0:5"];
-        #[cfg(not(feature = "temporal_id"))]
-        let times = [""];
         for _ in 0..500 {
             let z = next(8) as u8 + 1;
             let width = 1u64 << z;

@@ -6,19 +6,15 @@ use alloc::vec::Vec;
 ///
 /// # 必ず含まれる2つの候補
 ///
-/// どう構築しても [`Interval::WHOLE`] と（`temporal_id` feature 有効時は）
-/// `Interval::SECOND` が自動的に加わる。この2つが無いと表現できない区間が生じるためである。
+/// どう構築しても [`Interval::WHOLE`] と [`Interval::SECOND`] が自動的に加わる。この2つが無いと表現できない区間が生じるためである。
 ///
 /// ```
-/// # #[cfg(feature = "temporal_id")]
-/// # {
 /// # use spatial_id::time::{AllowedIntervals, Interval};
 /// // 明示していなくても WHOLE と SECOND は入っている。
 /// let intervals = AllowedIntervals::new([Interval::HOUR]);
 /// assert!(intervals.contains(Interval::WHOLE));
 /// assert!(intervals.contains(Interval::SECOND));
 /// assert!(intervals.contains(Interval::HOUR));
-/// # }
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AllowedIntervals {
@@ -34,7 +30,6 @@ pub struct AllowedIntervals {
 ///
 /// [`new`](AllowedIntervals::new) を通さないので、**降順・重複なしの不変条件は手で守ること**
 /// （`calendar_is_sorted_descending_without_duplicates` が固定している）。
-#[cfg(feature = "temporal_id")]
 static CALENDAR: AllowedIntervals = AllowedIntervals {
     intervals: Cow::Borrowed(&[
         Interval::WHOLE,
@@ -49,20 +44,16 @@ impl AllowedIntervals {
     /// 候補から作る。[`Interval::WHOLE`] と `Interval::SECOND` は自動的に加わる。
     ///
     /// ```
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::time::{AllowedIntervals, Interval};
     /// // 30分・1時間で読みたい、という指定。
     /// let intervals = AllowedIntervals::new([Interval::new(1800).unwrap(), Interval::HOUR]);
     /// assert_eq!(intervals.coarsest_dividing(0, 7200), Interval::HOUR);
     /// assert_eq!(intervals.coarsest_dividing(0, 1800).seconds(), 1800);
-    /// # }
     /// ```
     pub fn new(intervals: impl IntoIterator<Item = Interval>) -> Self {
         let mut intervals: Vec<Interval> = intervals.into_iter().collect();
 
         intervals.push(Interval::WHOLE);
-        #[cfg(feature = "temporal_id")]
         intervals.push(Interval::SECOND);
 
         // 降順に並べておけば、探索は「先頭から最初に割り切れたもの」で済む。
@@ -79,11 +70,6 @@ impl AllowedIntervals {
     /// `{`[`WHOLE`](Interval::WHOLE)`,` [`DAY`](Interval::DAY)`,` [`HOUR`](Interval::HOUR)`,`
     /// [`MINUTE`](Interval::MINUTE)`,` [`SECOND`](Interval::SECOND)`}`。
     ///
-    /// `temporal_id` feature が無効なビルドでは、暦の定数（[`Interval::DAY`] など）
-    /// 自体が存在しないため、この関数も**存在しない**（[`Interval::HOUR`] などと同じ扱い）。
-    /// `{WHOLE}` だけの集合を暗黙に返すことはしない。無効時でも候補集合が欲しい場合は
-    /// [`AllowedIntervals::default`] を使う（`{WHOLE}` を明示的に返す）。
-    ///
     /// # なぜ `&'static` を返すのか
     ///
     /// 読み出し API（[`crate::SpatialIdSet::reconstructed_time_ranges`] など）へ
@@ -97,17 +83,13 @@ impl AllowedIntervals {
     /// 内側で `collect` する必要があった（＝遅延評価が失われていた）。
     ///
     /// ```
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::time::{AllowedIntervals, Interval};
     /// let intervals = AllowedIntervals::calendar();
     /// // 2時間ぶんは「1時間 × 2区間」として表される（`gcd` なら `7200秒 × 1区間`）。
     /// assert_eq!(intervals.coarsest_dividing(0, 7200), Interval::HOUR);
     /// // 暦で割り切れない区間は秒単位で表される。
     /// assert_eq!(intervals.coarsest_dividing(30, 90), Interval::SECOND);
-    /// # }
     /// ```
-    #[cfg(feature = "temporal_id")]
     pub fn calendar() -> &'static Self {
         &CALENDAR
     }
@@ -128,8 +110,7 @@ impl AllowedIntervals {
     /// （`t = [start/u, end/u - 1]` になる）。粗いほど区間数
     /// （`t_max - t_min + 1`）が少なくなるので、これが候補の中での区間数最小を与える。
     ///
-    /// `Interval::SECOND` が必ず候補にあるため、**この関数は必ず値を返す**
-    /// （`temporal_id` feature 無効時は全時間しか存在せず、[`WHOLE`](Interval::WHOLE) が返る）。
+    /// `Interval::SECOND` が必ず候補にあるため、**この関数は必ず値を返す**。
     pub fn coarsest_dividing(&self, start: u64, end: u64) -> Interval {
         for unit in self.intervals.iter().copied() {
             let seconds = unit.seconds();
@@ -138,31 +119,19 @@ impl AllowedIntervals {
             }
         }
 
-        // 降順の末尾は必ず SECOND（feature 無効時は WHOLE で、区間も全時間しかない）。
+        // 降順の末尾は必ず SECOND。
         unreachable!("AllowedIntervals は必ず全区間を表せる候補を含む")
     }
 }
 
 impl Default for AllowedIntervals {
-    /// `temporal_id` feature 有効時は `calendar()` と同じ。
-    ///
-    /// 無効時は `{`[`WHOLE`](Interval::WHOLE)`}` のみの集合を返す。`calendar()` と違い
-    /// これは縮退ではない：無効時は他に表現しうる候補（`DAY` 等）が定義上存在しないため、
-    /// `{WHOLE}` が取りうる唯一かつ正しい値である。
+    /// [`calendar`](Self::calendar) と同じ。
     fn default() -> Self {
-        #[cfg(feature = "temporal_id")]
-        {
-            CALENDAR.clone()
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            AllowedIntervals::new([])
-        }
+        CALENDAR.clone()
     }
 }
 
-#[cfg(all(test, feature = "temporal_id"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -254,7 +223,7 @@ mod tests {
 /// 単位の選択ロジックそのものは上の `tests` が押さえているので、ここでは
 /// 「`SpatialIdSet` / `SpatialIdMap` から同じ形で使えること」と
 /// 「暦の正規化が既定（`gcd`）と実際に違う結果になること」を固定する。
-#[cfg(all(test, feature = "temporal_id"))]
+#[cfg(test)]
 mod collection_api {
     use crate::{AllowedIntervals, Interval, SingleId, SpatialId, SpatialIdMap, SpatialIdSet};
     use alloc::string::ToString;

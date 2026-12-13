@@ -168,7 +168,6 @@ fn zoom_out_propagates_stream_error() {
     assert!(first.is_err());
 }
 
-#[cfg(feature = "temporal_id")]
 #[test]
 fn zoom_out_merges_same_parent_split_by_finer_t() {
     use crate::FlexId;
@@ -219,7 +218,6 @@ fn zoom_out_merges_same_parent_split_by_finer_t() {
     );
 }
 
-#[cfg(feature = "temporal_id")]
 #[test]
 fn zoom_out_resolves_parents_overlapping_in_t() {
     use crate::FlexId;

@@ -16,7 +16,7 @@ use crate::{
 /// 標準空間IDを表す型。
 ///
 /// [4次元時空間情報基盤 ガイドライン（IPA）](https://www.ipa.go.jp/digital/architecture/guidelines/4dspatio-temporal-guideline.html)
-/// で定義された標準空間ID `{z}/{f}/{x}/{y}`（`temporal_id` feature で時間を指定した場合は
+/// で定義された標準空間ID `{z}/{f}/{x}/{y}`（時間を指定した場合は
 /// 拡張仕様の時空間ID `{z}/{f}/{x}/{y}_{i}/{t}`）に一対一で対応する。
 /// 空間部分が [`ZoomLevel`] での `f`/`x`/`y`、時間部分が時間間隔 `i`（[`Interval`]）と**単一**インデックス `t` である。
 ///
@@ -45,7 +45,6 @@ pub struct SingleId {
     x: u32,
     y: u32,
     i: Interval,
-    #[cfg(feature = "temporal_id")]
     t: u64,
 }
 
@@ -106,18 +105,8 @@ impl SingleId {
     }
 
     /// この [`SingleId`] の時間インデックス `{t}` を返す。
-    ///
-    /// `temporal_id` feature 無効時は常に `0`（全時間を表す唯一の値）。
     pub fn t(&self) -> u64 {
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            0
-        }
+        self.t
     }
 
     /// 時間を設定した新しい [`SingleId`] を返す（ビルダー形式）。
@@ -149,8 +138,6 @@ impl SingleId {
     ///
     /// ```
     /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{SingleId, time::Interval};
     /// // 仕様書の例: 12/0/3638/1614_1800/809712（30分単位）
     /// let id = SingleId::new(12, 0, 3638, 1614).unwrap().time_with(1800, 809712).unwrap();
@@ -161,7 +148,6 @@ impl SingleId {
     /// assert_eq!(id.to_string(), "5/3/2/10_60/3");
     /// let same = SingleId::new(5, 3, 2, 10).unwrap().time_with(60u64, 3).unwrap();
     /// assert_eq!(same, id);
-    /// # }
     /// ```
     pub fn time_with<I>(self, interval: I, t: u64) -> Result<Self, Error>
     where
@@ -188,13 +174,10 @@ impl SingleId {
     ///
     /// ```
     /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::SingleId;
     /// // 1457482000 秒は 30 分単位で 809712 番目の区間に入る。
     /// let id = SingleId::new(12, 0, 3638, 1614).unwrap().time_with_at(1800, 1_457_482_000).unwrap();
     /// assert_eq!(id.to_string(), "12/0/3638/1614_1800/809712");
-    /// # }
     /// ```
     pub fn time_with_at<I>(self, interval: I, unix_seconds: u64) -> Result<Self, Error>
     where
@@ -212,14 +195,11 @@ impl SingleId {
     ///
     /// ```
     /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{SingleId, time::Interval};
     /// let id = SingleId::new(5, 3, 2, 10).unwrap().time_with(3600, 5).unwrap();
     /// // 1時間ぶんは 1800 秒単位では 2 区間になるので単一にできない。
     /// assert!(id.time_relabel(1800).is_err());
     /// assert_eq!(id.time_relabel(Interval::HOUR).unwrap().t(), 5);
-    /// # }
     /// ```
     pub fn time_relabel<I>(self, interval: I) -> Result<Self, Error>
     where
@@ -238,13 +218,9 @@ impl SingleId {
     /// 時間の指定を外し、全時間へ戻した新しい [`SingleId`] を返す。
     ///
     /// ```
-    /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{SingleId, SpatialId};
     /// let id = SingleId::new(5, 3, 2, 10).unwrap().time_with(3600, 5).unwrap();
     /// assert!(id.time_cleared().time_is_whole());
-    /// # }
     /// ```
     pub fn time_cleared(self) -> Self {
         self.time_with_unchecked(Interval::WHOLE, 0)
@@ -256,18 +232,9 @@ impl SingleId {
     }
 
     /// 内部表現をそのまま設定する。クレート内部専用（検証済みの値を渡すこと）。
-    pub(crate) fn time_with_unchecked(
-        #[cfg_attr(not(feature = "temporal_id"), allow(unused_mut))] mut self,
-        i: Interval,
-        t: u64,
-    ) -> Self {
+    pub(crate) fn time_with_unchecked(mut self, i: Interval, t: u64) -> Self {
         self.i = i;
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t = t;
-        }
-        #[cfg(not(feature = "temporal_id"))]
-        debug_assert_eq!(t, 0, "temporal_id 無効時に t != 0 を設定しようとした");
+        self.t = t;
         self
     }
 
@@ -444,7 +411,6 @@ impl SingleId {
         let x_range = x_start..=x_start + scale_xy - 1;
         let y_range = y_start..=y_start + scale_xy - 1;
         let i = self.i;
-        #[cfg(feature = "temporal_id")]
         let t = self.t;
 
         Ok(f_range.flat_map(move |f| {
@@ -459,7 +425,6 @@ impl SingleId {
                     y,
 
                     i,
-                    #[cfg(feature = "temporal_id")]
                     t,
                 })
             })
@@ -544,7 +509,6 @@ impl SingleId {
             y,
 
             i: self.i,
-            #[cfg(feature = "temporal_id")]
             t: self.t,
         })
     }
@@ -603,7 +567,6 @@ impl SingleId {
                 x: x_start,
                 y: y_start,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -612,7 +575,6 @@ impl SingleId {
                 x: x_start,
                 y: y_start + 1,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -621,7 +583,6 @@ impl SingleId {
                 x: x_start + 1,
                 y: y_start,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -630,7 +591,6 @@ impl SingleId {
                 x: x_start + 1,
                 y: y_start + 1,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -639,7 +599,6 @@ impl SingleId {
                 x: x_start,
                 y: y_start,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -648,7 +607,6 @@ impl SingleId {
                 x: x_start,
                 y: y_start + 1,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -657,7 +615,6 @@ impl SingleId {
                 x: x_start + 1,
                 y: y_start,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
             SingleId {
@@ -666,7 +623,6 @@ impl SingleId {
                 x: x_start + 1,
                 y: y_start + 1,
                 i: self.i,
-                #[cfg(feature = "temporal_id")]
                 t: self.t,
             },
         ];

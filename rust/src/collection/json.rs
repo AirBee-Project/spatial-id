@@ -51,8 +51,7 @@ fn deserialize_pair<T: Copy>(values: Vec<T>) -> Result<[T; 2], &'static str> {
 /// `z`/`f`/`x`/`y` と、あれば `i`/`t` から [`RangeId`] を組み立てる。
 ///
 /// `i` は時間単位の秒数（[`Interval`](crate::Interval)）、`t` はその単位でのインデックス範囲
-/// （`RangeId.f/x/y`と同じ「単位＋範囲」の形）。`temporal_id` feature が無効なときは常に
-/// 全時間（[`WHOLE`](crate::time::Interval::WHOLE)）として扱う。
+/// （`RangeId.f/x/y`と同じ「単位＋範囲」の形）。
 fn build_range_id(
     z: u8,
     f: [i32; 2],
@@ -364,7 +363,6 @@ mod tests {
     use alloc::string::ToString;
 
     /// [`super::IdEntry`] 単体での `i`/`t` の直列化・復元。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn round_trips_temporal_i_scalar_and_t_array() {
         use super::IdEntry;
@@ -395,7 +393,6 @@ mod tests {
     /// ただし `{i}` は暦の単位（[`AllowedIntervals::calendar`](crate::time::AllowedIntervals::calendar)）へ正規化されるので、
     /// `1800` は JSON 上では `60`（分）× 30 区間になる。**ラベルは変わるが秒区間は同じ**で、
     /// 読み込んだ木の内容は元と一致する。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn round_trips_temporal_through_a_collection() {
         use crate::{SingleId, SpatialIdMap};
@@ -432,7 +429,6 @@ mod tests {
     /// 隣り合う1時間×2は、暦の単位なら `3600 × 2 区間` として書き出される。
     ///
     /// `gcd` だと `7200`（2時間という単位）になってしまい、受け取り側が解釈しづらい。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn adjacent_hours_are_written_as_hours() {
         use crate::{Interval, SingleId, SpatialIdSet};
@@ -461,7 +457,6 @@ mod tests {
     }
 
     /// 値なしコレクション（Set）でも暦の単位で書き出され、内容が往復する。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn round_trips_temporal_through_a_set() {
         use crate::{SingleId, SpatialIdSet};

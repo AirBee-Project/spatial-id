@@ -151,7 +151,7 @@ fn finish<V>(
     (range, value)
 }
 
-#[cfg(all(test, feature = "temporal_id"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Interval, SingleId, SpatialId};

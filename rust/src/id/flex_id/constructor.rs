@@ -1,4 +1,3 @@
-#[cfg(feature = "temporal_id")]
 use crate::id::zoom_level::TZoomLevel;
 use crate::{Error, FlexId, id::zoom_level::ZoomLevel};
 
@@ -27,9 +26,7 @@ impl FlexId {
             x_index,
             y_zoomlevel: yz,
             y_index,
-            #[cfg(feature = "temporal_id")]
             t_zoomlevel: TZoomLevel::MIN,
-            #[cfg(feature = "temporal_id")]
             t_index: 0,
         })
     }
@@ -67,9 +64,7 @@ impl FlexId {
             x_index,
             y_zoomlevel: unsafe { ZoomLevel::new_unchecked(y_zoomlevel) },
             y_index,
-            #[cfg(feature = "temporal_id")]
             t_zoomlevel: TZoomLevel::MIN,
-            #[cfg(feature = "temporal_id")]
             t_index: 0,
         }
     }
@@ -90,33 +85,8 @@ mod tests {
         );
     }
 
-    /// `temporal_id` 無効時は、時間を持つ `TimeSegment` を構築段階で弾く。
-    ///
-    /// 無効時の木はT軸を分割しないため、受け付けると挿入した時間区間がエラーも警告もなく
-    /// 全時間へ広がってしまう（読み出すと4倍など別の範囲になってしまう）。
-    #[cfg(not(feature = "temporal_id"))]
     #[test]
-    fn temporal_segment_is_rejected_without_the_feature() {
-        assert!(
-            FlexId::new(3, 1, 3, 1, 3, 1)
-                .unwrap()
-                .time_with_segment(2u8, 0)
-                .is_err()
-        );
-        assert!(
-            FlexId::new(3, 1, 3, 1, 3, 1)
-                .unwrap()
-                .time_with_segment(2u8, 1)
-                .is_err()
-        );
-        // FromStr も同じ経路を通るので一緒に塞がる。
-        assert!("3/1|3/1|3/1|2/1".parse::<FlexId>().is_err());
-    }
-
-    /// `temporal_id` 有効時は従来どおり構築できる。
-    #[cfg(feature = "temporal_id")]
-    #[test]
-    fn temporal_segment_is_accepted_with_the_feature() {
+    fn temporal_segment_is_accepted() {
         let id = FlexId::new(3, 1, 3, 1, 3, 1)
             .unwrap()
             .time_with_segment(2u8, 1)

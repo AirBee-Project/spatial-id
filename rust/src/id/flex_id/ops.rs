@@ -1,4 +1,3 @@
-#[cfg(feature = "temporal_id")]
 use crate::SpatialId;
 use crate::{FlexId, Side};
 use alloc::vec::Vec;
@@ -88,20 +87,10 @@ impl FlexId {
             return false;
         }
 
-        // 時間軸は `temporal_id` 無効時には存在しない（双方とも全時間で必ず入れ子）
-        #[cfg(feature = "temporal_id")]
-        {
-            if self.t_zoomlevel >= other.t_zoomlevel {
-                (self.t_index >> (self.t_zoomlevel.get() - other.t_zoomlevel.get()))
-                    == other.t_index
-            } else {
-                (other.t_index >> (other.t_zoomlevel.get() - self.t_zoomlevel.get()))
-                    == self.t_index
-            }
-        }
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            true
+        if self.t_zoomlevel >= other.t_zoomlevel {
+            (self.t_index >> (self.t_zoomlevel.get() - other.t_zoomlevel.get())) == other.t_index
+        } else {
+            (other.t_index >> (other.t_zoomlevel.get() - self.t_zoomlevel.get())) == self.t_index
         }
     }
 
@@ -155,9 +144,6 @@ impl FlexId {
             (other.y_zoomlevel, other.y_index)
         };
 
-        // 時間軸は `temporal_id` 無効時には存在しない（双方とも全時間で必ず入れ子）ので、
-        // 判定ごと消して空間3軸だけの費用に戻す。
-        #[cfg(feature = "temporal_id")]
         let (t_zoomlevel, t_index) = if self.t_zoomlevel >= other.t_zoomlevel {
             if (self.t_index >> (self.t_zoomlevel.get() - other.t_zoomlevel.get())) != other.t_index
             {
@@ -179,9 +165,7 @@ impl FlexId {
             x_index,
             y_zoomlevel,
             y_index,
-            #[cfg(feature = "temporal_id")]
             t_zoomlevel,
-            #[cfg(feature = "temporal_id")]
             t_index,
         })
     }
@@ -216,7 +200,6 @@ impl FlexId {
         {
             return false;
         }
-        #[cfg(feature = "temporal_id")]
         if self.t_zoomlevel > other.t_zoomlevel
             || (other.t_index >> (other.t_zoomlevel.get() - self.t_zoomlevel.get())) != self.t_index
         {
@@ -234,8 +217,7 @@ impl FlexId {
     pub fn intersects_range(&self, range: &crate::RangeId) -> bool {
         // 時間軸だけは「共通ズームでの整数範囲」に落とせない（`RangeId` の `Interval` は
         // 2の冪乗とは限らない）ので、絶対秒区間の重なりで判定する。
-        // `temporal_id` 無効時、または片側が全時間なら必ず重なるため計算を省く。
-        #[cfg(feature = "temporal_id")]
+        // 片側が全時間なら必ず重なるため計算を省く。
         if self.t_zoomlevel() != 0 && range.i() != crate::Interval::WHOLE {
             let (self_start, self_end) = self.seconds_range();
             let (range_start, range_end) = range.seconds_range();
@@ -276,7 +258,6 @@ impl FlexId {
 #[derive(Clone, Copy)]
 pub(crate) struct PreparedRange {
     range: crate::RangeId,
-    #[cfg(feature = "temporal_id")]
     time: Option<(u64, u64)>,
 }
 
@@ -285,14 +266,12 @@ impl PreparedRange {
     pub(crate) fn new(range: crate::RangeId) -> Self {
         Self {
             range,
-            #[cfg(feature = "temporal_id")]
             time: (range.i() != crate::Interval::WHOLE).then(|| range.seconds_range()),
         }
     }
 
     #[inline]
     pub(crate) fn intersects(&self, id: &FlexId) -> bool {
-        #[cfg(feature = "temporal_id")]
         if let Some((range_start, range_end)) = self.time
             && id.t_zoomlevel() != 0
         {

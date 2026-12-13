@@ -156,8 +156,6 @@ impl SpatialIdSet {
     /// （`_8/182185424` のような断片）なので、人間が読む用途にはこちらを使う。
     ///
     /// ```
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::collection::mem::SpatialIdSet;
     /// # use spatial_id::{SingleId, time::{AllowedIntervals, Interval}};
     /// let mut set = SpatialIdSet::new();
@@ -170,7 +168,6 @@ impl SpatialIdSet {
     /// // 暦の単位に正規化すると「3600 秒 × 2 区間」になる。
     /// let got = set.reconstructed_time_ranges(Some(AllowedIntervals::calendar())).next().unwrap();
     /// assert_eq!(got.to_string(), "12/0/3638/1614_3600/0:1");
-    /// # }
     /// ```
     pub fn reconstructed_time_ranges<'a>(
         &'a self,
