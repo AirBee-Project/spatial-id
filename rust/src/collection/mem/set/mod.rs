@@ -1,4 +1,4 @@
-use super::core::{FlexTreeCore, IntoIter};
+use super::core::{FlexTreeCore, IntoIter, Iter};
 use crate::collection::SpatialIdIter;
 use crate::{AllowedIntervals, FlexId, IntoSpatialIds, RangeId, SingleId, SpatialId, ZoomLevel};
 use core::iter::{FusedIterator, Map};
@@ -221,10 +221,58 @@ impl SpatialIdSet {
     }
 
     /// 集合が保持するすべての空間IDを返す。
+    ///
+    /// 返したイテレーターの `time_interval` で、時間方向に隣り合う要素を結合した列に切り替えられる。
     pub fn iter(
         &self,
-    ) -> SpatialIdIter<impl ExactSizeIterator<Item = FlexId> + FusedIterator + Clone + '_> {
-        SpatialIdIter::new(self.inner.iter().map(|(flex_id, _)| flex_id))
+    ) -> SpatialIdIter<impl ExactSizeIterator<Item = FlexId> + FusedIterator + Clone + '_, &Self>
+    {
+        SpatialIdIter::with_source(self.inner.iter().map(|(flex_id, _)| flex_id), self)
+    }
+}
+
+impl<I> SpatialIdIter<I, &SpatialIdSet>
+where
+    I: Iterator<Item = FlexId>,
+{
+    /// 空間の形が同じで時間方向に隣り合う要素を最長まで結合し、`allowed` のうち区間を割り切る最も粗い単位で表した
+    /// [`RangeId`] を返す。**ズームレベルは変えない**。
+    ///
+    /// 木は時間を2の冪乗の秒数の `TimeSegment` に分けて持つので、[`iter`](SpatialIdSet::iter) は
+    /// `_8/182185424` のような断片を返す。人が読む用途にはこちらを使う。全件を集めずに、読んだ分だけ結合を進める。
+    ///
+    /// ```
+    /// # use spatial_id::collection::mem::SpatialIdSet;
+    /// # use spatial_id::{SingleId, time::{AllowedIntervals, Interval}};
+    /// let base = SingleId::new(12, 0, 3638, 1614).unwrap();
+    /// let mut set = SpatialIdSet::new();
+    /// set.insert(base.time_with(Interval::HOUR, 0).unwrap());
+    /// set.insert(base.time_with(Interval::HOUR, 1).unwrap());
+    ///
+    /// let got = set.iter().time_interval(AllowedIntervals::calendar()).next().unwrap();
+    /// assert_eq!(got.to_string(), "12/0/3638/1614_3600/0:1");
+    /// ```
+    pub fn time_interval(
+        self,
+        allowed: &AllowedIntervals,
+    ) -> SpatialIdIter<impl Iterator<Item = RangeId>> {
+        let (iter, set) = self.into_parts();
+        let ids = iter.map(|id| (id, &()));
+        SpatialIdIter::new(
+            set.inner
+                .time_interval(ids, allowed)
+                .map(|(range, ())| range),
+        )
+    }
+}
+
+impl<'a> IntoIterator for &'a SpatialIdSet {
+    type Item = RangeId;
+    type IntoIter =
+        SpatialIdIter<Map<Iter<'a, ()>, fn((FlexId, &'a ())) -> FlexId>, &'a SpatialIdSet>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        SpatialIdIter::with_source(self.inner.iter().map(|(flex_id, ())| flex_id), self)
     }
 }
 

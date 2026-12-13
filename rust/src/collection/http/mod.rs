@@ -5,7 +5,8 @@
 use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueCodec, ValueType,
 };
-use crate::collection::{SpatialIdIter, time_reconstruct};
+use crate::collection::time_interval::Coalescer;
+use crate::collection::{SpatialIdIter, SpatialIdStream, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
 use crate::{
@@ -14,6 +15,7 @@ use crate::{
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::iter::{self, FusedIterator};
 use core::{fmt, marker::PhantomData, ops::Range};
+use futures_util::Stream;
 use futures_util::future::try_join_all;
 use reqwest::header::{ETAG, HeaderValue, IF_MATCH, RANGE};
 use reqwest::{Client, IntoUrl, StatusCode, Url};
@@ -242,6 +244,16 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(max_z)
     }
 
+    /// マップに保持されているすべての空間と値のペアを、ページを読みながら返す。
+    ///
+    /// 返した列の `time_interval` で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
+    pub fn iter(&self) -> SpatialIdStream<impl Stream<Item = Result<(FlexId, V), Error>>, &Self> {
+        let leaves = Leaves::stream(self.roots, &[RangeId::WHOLE], &self.codec, move |ids| {
+            self.read_pages(ids)
+        });
+        SpatialIdStream::with_source(Box::pin(leaves), self)
+    }
+
     /// 値を持つ [`FlexId`] の数を返す。
     pub async fn count(&self) -> Result<usize, Error> {
         let mut count = 0usize;
@@ -393,6 +405,33 @@ impl<V: DiskValue + Ord> SpatialIdMap<V> {
         )
         .await?;
         Ok(range)
+    }
+}
+
+impl<St, V> SpatialIdStream<St, &SpatialIdMap<V>>
+where
+    St: Stream<Item = Result<(FlexId, V), Error>> + Unpin,
+    V: DiskValue + PartialEq,
+{
+    /// 空間の形と値が同じで時間方向に隣り合う要素を最長まで結合し、`allowed` のうち区間を割り切る最も粗い単位で表した
+    /// [`RangeId`] と値を返す。**ズームレベルは変えない**。
+    ///
+    /// 全件を集めずに、ページを読みながら結合を進める。読み出しに失敗すると、その位置で [`Err`] を返して終わる。
+    pub fn time_interval(
+        self,
+        allowed: &AllowedIntervals,
+    ) -> SpatialIdStream<impl Stream<Item = Result<(RangeId, V), Error>>> {
+        let (input, map) = self.into_parts();
+        let merged = Coalescer::coalesce_stream(
+            input,
+            move |probe| async move {
+                map.get_overlapping(RangeId::from(probe))
+                    .await
+                    .map(SpatialIdIter::flex_ids)
+            },
+            allowed,
+        );
+        SpatialIdStream::new(Box::pin(merged))
     }
 }
 

@@ -14,6 +14,9 @@ async fn insert_rejects_too_large_value() {
         disk.insert(id, "y".repeat(max_len + 1)).await.unwrap_err(),
         Error::Storage(StorageError::ValueTooLarge)
     );
-    assert_eq!(entries(&disk), [(RangeId::from(id), "x".repeat(max_len))]);
+    assert_eq!(
+        entries(&disk).await,
+        [(RangeId::from(id), "x".repeat(max_len))]
+    );
     disk.close().await.unwrap();
 }

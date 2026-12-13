@@ -6,4 +6,4 @@ mod io;
 mod map;
 
 pub use self::io::IoStats;
-pub use self::map::{Iter, SpatialIdMap};
+pub use self::map::SpatialIdMap;
