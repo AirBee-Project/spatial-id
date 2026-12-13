@@ -1,6 +1,7 @@
 use alloc::string::String;
 
 use crate::Coordinate;
+use crate::collection::ValueType;
 use core::{error, fmt};
 
 /// 本クレートで発生し得るエラーを表す最上位の型。
@@ -34,8 +35,13 @@ pub enum StorageError {
     Corrupt,
     /// ディスク I/O を担うスレッドが止まっていて、要求を処理できない。
     WorkerStopped,
-    /// ファイル形式のバージョンか、ファイルを作ったときの値の型が、開こうとしたものと合わない。
+    /// ファイル形式のバージョンが合わないか、値の型をファイルに書ける形式で表せない。
     Incompatible,
+    /// ファイルを作ったときの値の型 `found` が、開こうとした値の型 `expected` と合わない。
+    ValueTypeMismatch {
+        expected: ValueType,
+        found: ValueType,
+    },
     /// ほかのハンドルがファイルを開いていて、排他ロックを取れない。同じプロセスの中で同じファイルを2回開いた場合も含む。
     Locked,
     /// 値のバイト列が、disk の `SpatialIdMap::MAX_VALUE_LEN` を超えている。
@@ -416,7 +422,12 @@ impl fmt::Display for StorageError {
             StorageError::Io { message, .. } => write!(f, "I/O error: {message}"),
             StorageError::Corrupt => write!(f, "corrupt file"),
             StorageError::WorkerStopped => write!(f, "disk I/O worker stopped"),
-            StorageError::Incompatible => write!(f, "incompatible file version or value type"),
+            StorageError::Incompatible => {
+                write!(f, "incompatible file version or unrepresentable value type")
+            }
+            StorageError::ValueTypeMismatch { expected, found } => {
+                write!(f, "value type mismatch: expected {expected}, found {found}")
+            }
             StorageError::Locked => write!(f, "file is locked by another handle"),
             StorageError::ValueTooLarge => write!(f, "value is too large"),
             #[cfg(feature = "http")]

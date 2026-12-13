@@ -28,6 +28,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 resolver = "3"
 members = [
     ".",
+    "derive",
     "playground",
 ]
 
@@ -45,6 +46,7 @@ triomphe = { version = "0.1.17", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 serde_json = { version = "1", default-features = false, features = ["alloc"] }
+spatial-id-derive = { version = "0.1.1", path = "derive" }
 
 # featuresで切り替え可能なもの
 rand = { version = "0.10.2", optional = true }

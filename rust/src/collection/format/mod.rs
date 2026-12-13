@@ -16,10 +16,15 @@ mod page;
 mod page_cache;
 mod value;
 
+#[cfg(feature = "disk")]
+pub(crate) use self::meta_page::VariantsPage;
 #[cfg(any(feature = "disk", feature = "http"))]
 pub(crate) use self::page_cache::PageCache;
-pub use self::value::DiskValue;
+pub(crate) use self::value::sealed;
+pub use self::value::{DiskValue, ValueType};
 #[cfg(any(feature = "disk", feature = "http"))]
-pub(crate) use self::{leaves::Leaves, meta_page::MetaPage, node::EncodedValue, node::Node};
+pub(crate) use self::{
+    leaves::Leaves, meta_page::MetaPage, node::EncodedValue, node::Node, node::ValueCodec,
+};
 #[cfg(any(feature = "disk", feature = "http"))]
 pub(crate) use self::{node::NodeKind, node_page::NodePage, page::Page, page::PageId};

@@ -358,6 +358,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "heck"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1174,9 +1180,20 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "spatial-id-derive",
  "triomphe",
  "xmlparser",
  "zerocopy",
+]
+
+[[package]]
+name = "spatial-id-derive"
+version = "0.1.1"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

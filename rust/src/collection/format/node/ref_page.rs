@@ -69,8 +69,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decode_rejects_ref_to_meta_page() {
-        for (page_id, ok) in [(PageId(0), false), (PageId(1), false), (PageId(2), true)] {
+    fn decode_rejects_ref_to_header_page() {
+        for (page_id, ok) in [
+            (PageId(0), false),
+            (PageId(1), false),
+            (PageId(2), false),
+            (PageId(3), true),
+        ] {
             let bytes = RawRefPage::new(page_id, DimensionSet::EMPTY);
             assert_eq!(
                 Node::decode(NodeKind::RefPage, bytes.as_bytes()).is_ok(),

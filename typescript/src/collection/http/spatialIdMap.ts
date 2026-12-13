@@ -18,11 +18,15 @@ import {
 } from "../raw.js";
 
 /**
- * {@link SpatialIdMap} で開くファイルに記録された値の型名。
+ * {@link SpatialIdMap} で開くファイルに記録された値の型。
  *
  * `empty` は `undefined` で、整数の型は `number` で読む。`uint64` と `int64` も読めるが、`Number.MAX_SAFE_INTEGER` を超える値を読むと失敗する。
+ * 列挙型はバリアントの名前の配列（`["low", "high"]`）か、値が文字列の TS の enum で指定し、名前の文字列で読む。ファイルのバリアントがすべて含まれていれば開け、並びはファイルと違ってよい。
+ * 値の型を知らないファイルは {@link SpatialIdMap.valueType} で先に確認できる。
  */
 export type DiskValueType =
+  | readonly string[]
+  | Readonly<Record<string, string>>
   | "empty"
   | "uint8"
   | "uint16"
@@ -40,13 +44,17 @@ export type DiskValueType =
  *
  * @inline
  */
-type DiskValueOf<T extends DiskValueType> = T extends "empty"
-  ? undefined
-  : T extends "boolean"
-    ? boolean
-    : T extends "string"
-      ? string
-      : number;
+type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
+  ? N
+  : T extends Readonly<Record<string, infer E>>
+    ? E
+    : T extends "empty"
+      ? undefined
+      : T extends "boolean"
+        ? boolean
+        : T extends "string"
+          ? string
+          : number;
 
 /**
  * disk 形式のファイルを HTTP の Range リクエストで読む、読み取り専用のマップ。
@@ -76,19 +84,55 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   }
 
   /**
-   * `url` のファイルを開く。`valueType` はファイルに記録した値の型名で、異なる型名を渡すと失敗する。
+   * `url` のファイルに記録されている値の型だけを読む。
+   *
+   * 列挙型のファイルならバリアントの名前の配列、それ以外なら型名の文字列を返す。返り値はそのまま {@link SpatialIdMap.open} に渡せる。
+   *
+   * @throws `TypeError` `url` を解決できないとき
+   * @throws `Error` 取得に失敗したとき、またはファイルが disk 形式でないとき
+   */
+  public static async valueType(url: string | URL): Promise<DiskValueType> {
+    return (await wasm().HttpSpatialIdMap.valueType(
+      resolveUrl(url),
+    )) as DiskValueType;
+  }
+
+  /**
+   * `url` のファイルを開く。`valueType` はファイルに記録した値の型で、異なる型を渡すと失敗する。
    *
    * 相対 URL は、ブラウザではページの URL を基準に解決する。
    *
-   * @throws `TypeError` `url` を解決できないとき、または `valueType` が {@link DiskValueType} でないとき
-   * @throws `Error` 取得に失敗したとき、ファイルが disk 形式でないとき、または値の型名が異なるとき
+   * @throws `TypeError` `url` を解決できないとき、`valueType` が {@link DiskValueType} でないとき、またはバリアントの名前に文字列でないものがあるとき
+   * @throws `Error` 取得に失敗したとき、ファイルが disk 形式でないとき、または値の型が異なるとき
    */
-  public static async open<T extends DiskValueType>(
+  public static async open<const T extends DiskValueType>(
     url: string | URL,
     valueType: T,
   ): Promise<SpatialIdMap<DiskValueOf<T>>> {
-    const raw = await wasm().HttpSpatialIdMap.open(resolveUrl(url), valueType);
-    return new SpatialIdMap(raw);
+    const http = wasm().HttpSpatialIdMap;
+    const resolved = resolveUrl(url);
+    if (typeof valueType === "string") {
+      return new SpatialIdMap(await http.open(resolved, valueType));
+    }
+    // 型を無視した JS から数値や Date 等を渡されると、Object.values が空配列を返して列挙型として開いてしまう
+    if (typeof valueType !== "object" || valueType === null) {
+      throw new TypeError("valueType must be a DiskValueType");
+    }
+    const proto = Object.getPrototypeOf(valueType);
+    if (
+      !Array.isArray(valueType) &&
+      proto !== Object.prototype &&
+      proto !== null
+    ) {
+      throw new TypeError("valueType must be a DiskValueType");
+    }
+    const variants: unknown[] = Array.isArray(valueType)
+      ? valueType
+      : Object.values(valueType);
+    if (!variants.every((name) => typeof name === "string")) {
+      throw new TypeError("enum variants must be strings");
+    }
+    return new SpatialIdMap(await http.openEnum(resolved, variants));
   }
 
   /**

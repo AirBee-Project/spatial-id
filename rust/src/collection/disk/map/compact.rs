@@ -1,24 +1,23 @@
 //! 使われていないページを詰め、生きているページを木の行きがけ順に並べ直す。
 
-use super::FlexTreeCore;
+use super::SpatialIdMap;
 use crate::collection::format::{DiskValue, MetaPage, Node, NodePage, Page, PageId};
 use crate::{Error, StorageError};
 use alloc::vec::Vec;
 use std::collections::{HashMap, HashSet};
 
-impl<V: DiskValue> FlexTreeCore<V> {
+impl<V: DiskValue> SpatialIdMap<V> {
+    /// ここまでの変更をコミットし、ファイルを生きているページだけに詰め直す。
     pub async fn compact(&mut self) -> Result<(), Error> {
         self.apply_buffer().await?;
         let roots = self.roots;
         let pages = self.live_pages_in_preorder().await?;
         self.roots = self.relocate(roots, &pages, self.file.len()).await?;
         self.persist_both_meta_pages().await?;
-        let meta_page_count = MetaPage::PAGE_IDS.len() as u64;
-        self.roots = self.relocate(roots, &pages, meta_page_count).await?;
+        let header_len = PageId::FIRST_NODE.0;
+        self.roots = self.relocate(roots, &pages, header_len).await?;
         self.persist_both_meta_pages().await?;
-        self.file
-            .truncate(meta_page_count + pages.len() as u64)
-            .await?;
+        self.file.truncate(header_len + pages.len() as u64).await?;
         self.committed_len = self.file.len();
         Ok(())
     }

@@ -44,6 +44,17 @@ pub mod time;
 #[cfg(any(doc, doctest))]
 pub mod _tutorial;
 
+// derive マクロが生成するコードから参照する。公開 API ではない
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::collection::format::sealed::Sealed;
+    pub use alloc::{string::String, vec};
+}
+
+// derive マクロが生成する ::spatial_id のパスを、このクレートのテストでも解決させる
+#[cfg(test)]
+extern crate self as spatial_id;
+
 pub use error::Error;
 pub use error::StorageError;
 pub use id::{

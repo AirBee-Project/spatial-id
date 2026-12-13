@@ -2,6 +2,8 @@
 
 `SpatialIdMap`・`SpatialIdSet`・`SpatialIdIter` の公開メソッドの言語・バックエンド別対応表。新しい言語やバックエンドを追加したときは列を追加する。
 
+`disk` と `http` の値の型は、Rust では `DiskValue` を実装した型（列挙型は `#[derive(DiskValue)]`）、TypeScript では `open` の `valueType` で決める。TypeScript の列挙型は、バリアントの名前の配列か値が文字列の enum で指定する。
+
 `SpatialIdSet` は `mem` にだけある。`disk` と `http` では、空間IDの集合を値を持たない `SpatialIdMap<()>`（TypeScript では値の型 `"empty"`）として扱う。
 
 ---
@@ -11,6 +13,7 @@
 | 働き | Rust (`mem`) | Rust (`disk`) | Rust (`http`) | TypeScript (`mem`) | TypeScript (`http`) |
 |---|---|---|---|---|---|
 | 新規作成 / 開く | `new()` | `open(path)` | `open(url)`, `open_with_client(client, url)` | `new SpatialIdMap(...)`, `create(...)` | `open(url, valueType)` |
+| ファイルに記録された値の型を読む | — | `ValueType::from_disk(path)` | `ValueType::from_http(url)`, `ValueType::from_http_with_client(client, url)` | — | `valueType(url)` |
 | `SpatialIdSet` から変換する | `From<SpatialIdSet>`, `From<&SpatialIdSet>` | — | — | `from(set)` | — |
 | JSON との相互変換 | `Serialize` / `Deserialize` | — | — | `toJSON()`, `fromJSON(json)` | — |
 | 指定領域へ値を挿入する（上書き） | `insert(target, value)` | `insert(target, value)` | — | `insert(id, value)` | — |

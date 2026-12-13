@@ -1,4 +1,4 @@
-use super::FlexTreeCore;
+use super::SpatialIdMap;
 use crate::collection::format::{DiskValue, Leaves};
 use crate::id::flex_id::ops::OverlapTargets;
 use crate::{Error, FlexId};
@@ -8,7 +8,7 @@ use core::{fmt, iter::FusedIterator, marker::PhantomData};
 ///
 /// [`SpatialIdIter::flex_ids`](crate::collection::SpatialIdIter::flex_ids) で取り出せる。
 pub struct Iter<'a, V> {
-    tree: &'a FlexTreeCore<V>,
+    tree: &'a SpatialIdMap<V>,
     /// 辿っている途中の状態。最初の [`next`](Iterator::next) で作る。
     leaves: Option<Leaves>,
     /// 辿る領域。[`None`] なら全ての領域を辿る。
@@ -18,7 +18,7 @@ pub struct Iter<'a, V> {
 
 impl<'a, V> Iter<'a, V> {
     /// `targets` のいずれかと重なる領域だけを辿る。[`None`] なら全ての領域を辿る。
-    pub(super) fn new(tree: &'a FlexTreeCore<V>, targets: Option<OverlapTargets>) -> Self {
+    pub(super) fn new(tree: &'a SpatialIdMap<V>, targets: Option<OverlapTargets>) -> Self {
         Iter {
             tree,
             leaves: None,
@@ -47,7 +47,7 @@ impl<V: DiskValue> Iterator for Iter<'_, V> {
         let file = &self.tree.file;
         let entry = leaves
             .next_sync(allow, |ids| file.read_many_sync(ids))?
-            .and_then(|(id, value)| Ok((id, V::decode(value.as_bytes())?)))
+            .and_then(|(id, value)| Ok((id, self.tree.codec.decode(&value)?)))
             .map_err(Error::from);
         if entry.is_err() {
             leaves.stop();

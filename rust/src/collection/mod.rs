@@ -10,8 +10,9 @@ pub(crate) mod json;
 pub mod mem;
 pub(crate) mod time_reconstruct;
 
-pub use self::format::DiskValue;
+pub use self::format::{DiskValue, ValueType};
 pub use self::iter::{SpatialIdItem, SpatialIdIter};
+pub use spatial_id_derive::DiskValue;
 
 #[cfg(test)]
 #[allow(unused_imports)]
