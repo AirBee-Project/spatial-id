@@ -4,8 +4,8 @@ use alloc::vec::Vec;
 
 use super::super::test::city_model;
 use super::{
-    RailwayFunction, RoadLodType, RoadSectionType, RoadWidthType, SquareFunction, TranClass,
-    TranFile, TranFunction, TranUsage,
+    RailwayFunction, RoadLodType, RoadSectionType, RoadWidthType, SquareFunction, TrackFunction,
+    TranClass, TranFile, TranFunction, TranUsage,
 };
 use crate::{Coordinate, CoverSingleIds, Point};
 
@@ -166,4 +166,22 @@ fn tran_reads_square_function() {
         attribute.square_function(),
         Some(SquareFunction::StationSquare)
     );
+}
+
+#[test]
+fn tran_reads_track_function() {
+    let xml = city_model(
+        r#"<core:cityObjectMember><tran:Track gml:id="tk1">
+            <tran:class>1020</tran:class>
+            <tran:function>2</tran:function>
+            <tran:lod1MultiSurface><gml:MultiSurface><gml:surfaceMember>
+                <gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>35 139 0 35 139.0001 0 35.0001 139.0001 0 35 139 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>
+            </gml:surfaceMember></gml:MultiSurface></tran:lod1MultiSurface>
+        </tran:Track></core:cityObjectMember>"#,
+    );
+    let file: TranFile = xml.parse().unwrap();
+    let attribute = &file.transportations[0].attribute;
+    assert_eq!(attribute.class(), Some(TranClass::Track));
+    assert_eq!(attribute.function(), None);
+    assert_eq!(attribute.track_function(), Some(TrackFunction::GardenPath));
 }
