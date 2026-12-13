@@ -31,7 +31,8 @@ use alloc::vec::Vec;
 use core::str::FromStr;
 
 pub use attribute::{
-    RoadLodType, RoadSectionType, RoadWidthType, TranAttribute, TranClass, TranFunction, TranUsage,
+    RailwayFunction, RoadLodType, RoadSectionType, RoadWidthType, TranAttribute, TranClass,
+    TranFunction, TranUsage,
 };
 
 use super::Feature;
