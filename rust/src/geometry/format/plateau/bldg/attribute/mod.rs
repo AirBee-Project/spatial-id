@@ -1,0 +1,71 @@
+mod usage;
+
+pub use usage::BldgUsage;
+
+use super::super::Element;
+use super::super::parser::Attribute;
+
+/// PLATEAU の建築物（`bldg:Building`）の属性。
+///
+/// 形状と外観を除いた建築物の要素の木を保持し、標準的な属性は型付きメソッドで取得できる。
+/// 子地物（`BuildingPart`）の属性に引きずられないよう、決まった位置の要素だけから読む。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize)]
+pub struct BldgAttribute {
+    /// 建築物の要素の木。型付きメソッドで扱わない属性や、子地物の属性も含む。
+    pub element: Element,
+}
+
+impl BldgAttribute {
+    /// `gml:id` 属性。
+    pub fn gml_id(&self) -> Option<&str> {
+        self.element.attribute("id")
+    }
+
+    /// 建物ID（`uro:buildingIDAttribute/uro:BuildingIDAttribute/uro:buildingID`）。
+    pub fn building_id(&self) -> Option<&str> {
+        self.id_attr("buildingID")
+    }
+
+    /// 市区町村コード（`uro:buildingIDAttribute/uro:BuildingIDAttribute/uro:city`）。
+    pub fn city_code(&self) -> Option<&str> {
+        self.id_attr("city")
+    }
+
+    /// 都道府県コード（`uro:buildingIDAttribute/uro:BuildingIDAttribute/uro:prefecture`）。
+    pub fn prefecture_code(&self) -> Option<&str> {
+        self.id_attr("prefecture")
+    }
+
+    /// 建築物の主な用途（`bldg:usage`）。
+    ///
+    /// 要素がない場合や [`BldgUsage`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    /// [`Some(BldgUsage::Unknown)`](BldgUsage::Unknown) は、データ側で `461`（不明）が
+    /// 明示されている場合に返る。
+    pub fn usage(&self) -> Option<BldgUsage> {
+        self.text(&["usage"]).and_then(|t| t.parse().ok())
+    }
+
+    /// 計測高さ（`bldg:measuredHeight`、単位: m）。
+    pub fn measured_height(&self) -> Option<f64> {
+        self.text(&["measuredHeight"]).and_then(|t| t.parse().ok())
+    }
+
+    fn text(&self, path: &[&str]) -> Option<&str> {
+        self.element.get(path).map(|e| e.text.as_str())
+    }
+
+    fn id_attr(&self, name: &str) -> Option<&str> {
+        self.text(&["buildingIDAttribute", "BuildingIDAttribute", name])
+    }
+}
+
+impl Attribute for BldgAttribute {
+    const FEATURES: &'static [&'static str] = &["Building"];
+}
+
+impl From<Element> for BldgAttribute {
+    fn from(element: Element) -> Self {
+        Self { element }
+    }
+}

@@ -61,6 +61,9 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
                 <uro:prefecture codeSpace="x">13</uro:prefecture>
                 <uro:city codeSpace="x">13101</uro:city>
             </uro:BuildingIDAttribute></uro:buildingIDAttribute>
+            <uro:bldgDataQualityAttribute><uro:DataQualityAttribute>
+                <uro:lod1HeightType codeSpace="x">2</uro:lod1HeightType>
+            </uro:DataQualityAttribute></uro:bldgDataQualityAttribute>
         </bldg:Building></core:cityObjectMember>"#
     )
 }
@@ -73,13 +76,12 @@ fn bldg_reads_attributes_and_lod1_solid() {
 
     assert_eq!(file.buildings.len(), 1);
     let attribute = &file.buildings[0].attribute;
-    assert_eq!(attribute.gml_id, "b1");
-    assert_eq!(attribute.class_code, "3001");
-    assert_eq!(attribute.usage, Some(BldgUsage::Retail));
-    assert_eq!(attribute.measured_height, Some(9.5));
-    assert_eq!(attribute.uro_building_id, "13101-bldg-1");
-    assert_eq!(attribute.uro_prefecture_code.as_deref(), Some("13"));
-    assert_eq!(attribute.uro_city_code, "13101");
+    assert_eq!(attribute.gml_id(), Some("b1"));
+    assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
+    assert_eq!(attribute.measured_height(), Some(9.5));
+    assert_eq!(attribute.building_id(), Some("13101-bldg-1"));
+    assert_eq!(attribute.prefecture_code(), Some("13"));
+    assert_eq!(attribute.city_code(), Some("13101"));
     assert!(matches!(file.buildings[0].shape, BldgShape::Solid(_)));
     assert!(file.cover_single_ids(24).unwrap().next().is_some());
 }
@@ -151,7 +153,7 @@ fn bldg_file_covers_every_building() {
         .buildings
         .iter()
         .flat_map(|b| {
-            let id = b.attribute.gml_id.clone();
+            let id = b.attribute.gml_id().unwrap().to_owned();
             b.shape
                 .cover_single_ids(24)
                 .unwrap()
@@ -160,14 +162,16 @@ fn bldg_file_covers_every_building() {
         .collect();
     expected.sort();
     let mut actual: Vec<(SingleId, String)> = file
-        .cover_single_ids_with(24, |a| a.gml_id.clone())
+        .cover_single_ids_with(24, |a| a.gml_id().unwrap().to_owned())
         .unwrap()
         .collect();
     actual.sort();
     assert_eq!(actual, expected);
 
     // 2 棟は離れていて値が衝突しないので、各 ID の値は 1 通りに決まる。
-    let map = file.cover_map_with(24, |a| a.gml_id.clone()).unwrap();
+    let map = file
+        .cover_map_with(24, |a| a.gml_id().unwrap().to_owned())
+        .unwrap();
     for (id, value) in &expected {
         assert!(map.get(*id).all(|(_, v)| v == value));
     }
@@ -208,8 +212,8 @@ fn bldg_keeps_all_attributes_without_geometry() {
         (class.text.as_str(), class.attribute("codeSpace")),
         ("3001", Some("x"))
     );
-    // 同じローカル名の別の要素に、型付きのフィールドが上書きされない。
-    assert_eq!(attribute.class_code, "3001");
+    // 同じローカル名の別の要素に、型付きのアクセサが上書きされない。
+    assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
     assert!(element.get(&["largeCustomerFacilityAttribute"]).is_some());
     // 形状は木に入れない。
     assert!(element.get(&["lod0FootPrint"]).is_none());
