@@ -4,7 +4,11 @@ use alloc::vec::Vec;
 
 use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
-use super::{BldgFile, BldgShape, BldgUsage};
+use super::{
+    AreaClassificationType, BldgClass, BldgFile, BldgShape, BldgUsage, BuildingStructureType,
+    DistrictsAndZonesType, FireproofStructureType, LandUseType, Lod1HeightType, LodType, RoofType,
+    UrbanPlanType,
+};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
 
 /// 緯度 `lat`、経度 139.0 付近の、底面が約 5 m 四方で高さ `h` の直方体の 6 面。
@@ -50,6 +54,7 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
         r#"<core:cityObjectMember><bldg:Building gml:id="{id}">
             <bldg:class codeSpace="x">3001</bldg:class>
             <bldg:usage codeSpace="x">411</bldg:usage>
+            <bldg:roofType codeSpace="x">4</bldg:roofType>
             <bldg:measuredHeight uom="m">9.5</bldg:measuredHeight>
             <bldg:lod0FootPrint><gml:MultiSurface><gml:surfaceMember>
                 <gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>{lat} 139 0 {lat} 139.1 0 35.1 139.1 0 {lat} 139 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>
@@ -61,8 +66,20 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
                 <uro:prefecture codeSpace="x">13</uro:prefecture>
                 <uro:city codeSpace="x">13101</uro:city>
             </uro:BuildingIDAttribute></uro:buildingIDAttribute>
+            <uro:buildingDetailAttribute><uro:BuildingDetailAttribute>
+                <uro:buildingStructureType codeSpace="x">603</uro:buildingStructureType>
+                <uro:fireproofStructureType codeSpace="x">1001</uro:fireproofStructureType>
+                <uro:urbanPlanType codeSpace="x">21</uro:urbanPlanType>
+                <uro:areaClassificationType codeSpace="x">22</uro:areaClassificationType>
+                <uro:landUseType codeSpace="x">211</uro:landUseType>
+                <uro:districtsAndZonesType codeSpace="x">10</uro:districtsAndZonesType>
+                <uro:districtsAndZonesType codeSpace="x">24</uro:districtsAndZonesType>
+                <uro:districtsAndZonesType codeSpace="x">99</uro:districtsAndZonesType>
+            </uro:BuildingDetailAttribute></uro:buildingDetailAttribute>
             <uro:bldgDataQualityAttribute><uro:DataQualityAttribute>
                 <uro:lod1HeightType codeSpace="x">2</uro:lod1HeightType>
+                <uro:lodType codeSpace="x">2.0</uro:lodType>
+                <uro:lodType codeSpace="x">3.1</uro:lodType>
             </uro:DataQualityAttribute></uro:bldgDataQualityAttribute>
         </bldg:Building></core:cityObjectMember>"#
     )
@@ -77,11 +94,48 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(file.buildings.len(), 1);
     let attribute = &file.buildings[0].attribute;
     assert_eq!(attribute.gml_id(), Some("b1"));
+    assert_eq!(attribute.class(), Some(BldgClass::OrdinaryBuilding));
     assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
+    assert_eq!(attribute.roof_type(), Some(RoofType::Flat));
+    assert_eq!(
+        attribute.structure_type(),
+        Some(BuildingStructureType::ReinforcedConcrete)
+    );
+    assert_eq!(
+        attribute.fireproof_structure_type(),
+        Some(FireproofStructureType::Fireproof)
+    );
+    assert_eq!(
+        attribute.urban_plan_type(),
+        Some(UrbanPlanType::UrbanPlanningArea)
+    );
+    assert_eq!(
+        attribute.area_classification_type(),
+        Some(AreaClassificationType::UrbanizationPromotionArea)
+    );
+    assert_eq!(
+        attribute.land_use_type(),
+        Some(LandUseType::ResidentialLand)
+    );
+    assert_eq!(
+        attribute.districts_and_zones_types().collect::<Vec<_>>(),
+        [
+            DistrictsAndZonesType::Commercial,
+            DistrictsAndZonesType::FirePreventionDistrict,
+        ]
+    );
     assert_eq!(attribute.measured_height(), Some(9.5));
     assert_eq!(attribute.building_id(), Some("13101-bldg-1"));
     assert_eq!(attribute.prefecture_code(), Some("13"));
     assert_eq!(attribute.city_code(), Some("13101"));
+    assert_eq!(
+        attribute.lod1_height_type(),
+        Some(Lod1HeightType::PointCloudMedian)
+    );
+    assert_eq!(
+        attribute.lod_types().collect::<Vec<_>>(),
+        [LodType::Lod2_0, LodType::Lod3_1]
+    );
     assert!(matches!(file.buildings[0].shape, BldgShape::Solid(_)));
     assert!(file.cover_single_ids(24).unwrap().next().is_some());
 }
@@ -213,7 +267,7 @@ fn bldg_keeps_all_attributes_without_geometry() {
         ("3001", Some("x"))
     );
     // 同じローカル名の別の要素に、型付きのアクセサが上書きされない。
-    assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
+    assert_eq!(attribute.class(), Some(BldgClass::OrdinaryBuilding));
     assert!(element.get(&["largeCustomerFacilityAttribute"]).is_some());
     // 形状は木に入れない。
     assert!(element.get(&["lod0FootPrint"]).is_none());

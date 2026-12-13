@@ -29,7 +29,11 @@ mod test;
 use alloc::vec::Vec;
 use core::str::FromStr;
 
-pub use attribute::{BldgAttribute, BldgUsage};
+pub use attribute::{
+    AreaClassificationType, BldgAttribute, BldgClass, BldgUsage, BuildingStructureType,
+    DistrictsAndZonesType, FireproofStructureType, LandUseType, Lod1HeightType, LodType, RoofType,
+    UrbanPlanType,
+};
 
 use super::Feature;
 use super::geometry::{LodSurfaces, Surfaces};
