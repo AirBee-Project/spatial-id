@@ -6,11 +6,13 @@ use alloc::vec::Vec;
 /// 空間成分のみを `u128` へパックし、高速な一致判定を行う。
 #[inline(always)]
 fn spatial_key_u128(id: &FlexId) -> u128 {
-    ((id.f_zoomlevel() as u128) << 120)
-        | ((id.f_index() as u128) << 96)
-        | ((id.x_zoomlevel() as u128) << 88)
-        | ((id.x_index() as u128) << 64)
-        | ((id.y_zoomlevel() as u128) << 56)
+    // WHY: 各インデックスは 32 ビットを使い切るので、ズームレベルと重ならないよう 40 ビットずつ割り当てる。
+    // F は i32 のまま広げると符号拡張で上位の桁を潰すので、u32 を経由する
+    ((id.f_zoomlevel() as u128) << 112)
+        | ((id.f_index() as u32 as u128) << 80)
+        | ((id.x_zoomlevel() as u128) << 72)
+        | ((id.x_index() as u128) << 40)
+        | ((id.y_zoomlevel() as u128) << 32)
         | (id.y_index() as u128)
 }
 
@@ -295,5 +297,20 @@ mod tests {
         let merged = reconstruct_temporal_vec(entries, None);
         assert_eq!(merged.len(), 4);
         assert!(merged.iter().all(|(id, _)| id.time_is_whole()));
+    }
+
+    /// F が負でも、F のズームレベルが違う空間は結合しない。
+    #[test]
+    fn does_not_merge_across_f_zoomlevels_with_negative_f() {
+        let a = FlexId::new(2, -1, 2, 2, 2, 0)
+            .unwrap()
+            .time_with_segment(1, 0)
+            .unwrap();
+        let b = FlexId::new(1, -1, 2, 2, 2, 0)
+            .unwrap()
+            .time_with_segment(1, 1)
+            .unwrap();
+
+        assert_eq!(reconstruct_temporal_vec([(a, 3), (b, 3)], None).len(), 2);
     }
 }
