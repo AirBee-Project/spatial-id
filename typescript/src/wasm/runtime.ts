@@ -6,7 +6,6 @@ import { Interval } from "../time/interval.js";
 import {
   initSync,
   HttpSpatialIdMap as SingleHttpMap,
-  HttpSpatialIdSet as SingleHttpSet,
   SpatialIdMap as SingleMap,
   Query as SingleQuery,
   SpatialIdSet as SingleSet,
@@ -79,18 +78,6 @@ export interface RawHttpMap {
   isEmpty(): boolean;
 }
 
-export interface RawHttpSet {
-  free(): void;
-  get(id: Float64Array): Promise<Float64Array>;
-  getOverlapping(id: Float64Array): Promise<Float64Array>;
-  reconstructedTimeRanges(
-    allowedIntervals?: Float64Array,
-  ): Promise<Float64Array>;
-  flatSingleIds(allowedIntervals?: Float64Array): Promise<Float64Array>;
-  count(): Promise<number>;
-  isEmpty(): boolean;
-}
-
 export interface RawQuery {
   free(): void;
   pushMap(map: RawMap): void;
@@ -141,7 +128,6 @@ export interface WasmBackend {
   readonly HttpSpatialIdMap: {
     open(url: string, valueType: string): Promise<RawHttpMap>;
   };
-  readonly HttpSpatialIdSet: { open(url: string): Promise<RawHttpSet> };
   readonly geometryLineCoverSingleIds: (
     coords: Float64Array,
     z: number,
@@ -274,7 +260,6 @@ export function wasm(): WasmBackend {
     SpatialIdMap: SingleMap,
     SpatialIdSet: SingleSet,
     HttpSpatialIdMap: SingleHttpMap,
-    HttpSpatialIdSet: SingleHttpSet,
     geometryLineCoverSingleIds: singleLineCoverSingleIds,
     geometryTriangleArea: singleTriangleArea,
     geometryTriangleCoverSingleIds: singleTriangleCoverSingleIds,
@@ -307,7 +292,6 @@ async function initParallel(threads: number): Promise<boolean> {
         SpatialIdMap,
         SpatialIdSet,
         HttpSpatialIdMap,
-        HttpSpatialIdSet,
         geometryLineCoverSingleIds,
         geometryTriangleArea,
         geometryTriangleCoverSingleIds,
@@ -335,7 +319,6 @@ async function initParallel(threads: number): Promise<boolean> {
       SpatialIdMap,
       SpatialIdSet,
       HttpSpatialIdMap,
-      HttpSpatialIdSet,
       geometryLineCoverSingleIds,
       geometryTriangleArea,
       geometryTriangleCoverSingleIds,
