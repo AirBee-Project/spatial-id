@@ -30,7 +30,9 @@ pub(super) mod test;
 use alloc::vec::Vec;
 use core::str::FromStr;
 
-pub use attribute::{RoadSectionType, TranAttribute, TranClass, TranFunction, TranUsage};
+pub use attribute::{
+    RoadSectionType, RoadWidthType, TranAttribute, TranClass, TranFunction, TranUsage,
+};
 
 use super::Feature;
 use super::geometry::{LodSurfaces, Surfaces};
