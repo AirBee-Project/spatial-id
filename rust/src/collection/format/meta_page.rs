@@ -1,4 +1,4 @@
-use super::{Page, PageId, ValueCodec, ValueType};
+use super::{Page, PageId, ValueType};
 use crate::StorageError;
 use alloc::{boxed::Box, string::String, vec::Vec};
 use zerocopy::byteorder::{BigEndian, U16, U64};
@@ -61,13 +61,12 @@ impl MetaPage {
         Ok(Some(latest))
     }
 
-    /// 先頭のヘッダページ群から最新のメタページと [`ValueCodec`] を返す。
+    /// 先頭のヘッダページ群から最新のメタページと値の型を返す。
     ///
     /// 有効なメタページがなければ [`None`] を返す。
-    pub(crate) fn read_header<'a>(
-        header: &'a [Box<Page>],
-        expected: Option<&ValueType>,
-    ) -> Result<Option<(&'a Self, ValueCodec)>, StorageError> {
+    pub(crate) fn read_header(
+        header: &[Box<Page>],
+    ) -> Result<Option<(&Self, ValueType)>, StorageError> {
         let meta_pages = &header[..header.len().min(Self::PAGE_IDS.len())];
         let Some(meta) = Self::latest(meta_pages)? else {
             return Ok(None);
@@ -75,10 +74,7 @@ impl MetaPage {
         let variants = header
             .get(VariantsPage::PAGE_ID.0 as usize)
             .ok_or(StorageError::Corrupt)?;
-        Ok(Some((
-            meta,
-            ValueCodec::new(meta.value_type(variants)?, expected)?,
-        )))
+        Ok(Some((meta, meta.value_type(variants)?)))
     }
 
     /// ファイルを作ったときの値の型。列挙型のバリアントの名前は `variants` から読む。

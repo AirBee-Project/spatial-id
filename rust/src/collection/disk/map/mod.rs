@@ -18,7 +18,7 @@ use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::{
     AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, StorageError, ZoomLevel,
 };
-use alloc::{boxed::Box, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::iter::FusedIterator;
 use core::task::{Context, Poll, Waker};
 use core::{future, marker::PhantomData, pin::pin};
@@ -48,19 +48,24 @@ pub struct SpatialIdMap<V> {
     value: PhantomData<fn() -> V>,
 }
 
-impl SpatialIdMap<u8> {
-    /// 列挙型のファイルを開き、値をバリアントの番号で読み書きする。番号の名前は [`variants`](Self::variants) で引く。
-    /// [`DiskValue`](crate::collection::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
+impl ValueType {
+    /// disk 形式のファイルから、記録されている値の型だけを読む。
     ///
-    /// ファイルがなければ、バリアントの一覧が決まらないので作らずに [`StorageError::Io`](crate::StorageError::Io) を返す。
-    /// 列挙型でないファイルは [`StorageError::ValueTypeMismatch`](crate::StorageError::ValueTypeMismatch) で開けない。
-    /// [`variants`](Self::variants) の数以上の番号を書くと [`StorageError::Incompatible`](crate::StorageError::Incompatible) になる。
-    pub async fn open_enum(path: impl AsRef<Path>) -> Result<Self, Error> {
+    /// ファイルが存在しなければ作らずに [`StorageError::Io`] を返す。
+    pub async fn from_disk(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
         if !path.try_exists().map_err(StorageError::from)? {
             return Err(StorageError::from(io::Error::from(io::ErrorKind::NotFound)).into());
         }
-        Self::open_raw(path, None).await
+        let file = PagedFile::open(path).await?;
+        let header_len = PageId::FIRST_NODE.0;
+        let header: Vec<_> = (0..file.len().min(header_len)).map(PageId).collect();
+        let header = file.read_many(&header).await?;
+        let value_type = MetaPage::read_header(&header)?
+            .map(|(_, value_type)| value_type)
+            .ok_or(StorageError::Corrupt);
+        file.close().await?;
+        Ok(value_type?)
     }
 }
 
@@ -73,13 +78,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
 
     /// ファイルを開く。存在しなければ空のファイルを作る。
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        Self::open_raw(path, Some(V::value_type())).await
-    }
-
-    async fn open_raw(
-        path: impl AsRef<Path>,
-        value_type: Option<ValueType>,
-    ) -> Result<Self, Error> {
+        let value_type = V::value_type();
         let mut file = PagedFile::open(path).await?;
         let header_len = PageId::FIRST_NODE.0;
         let header: Vec<_> = (0..file.len().min(header_len)).map(PageId).collect();
@@ -89,11 +88,13 @@ impl<V: DiskValue> SpatialIdMap<V> {
 
         file.reserve(header_len);
 
-        let (generation, roots, codec) = match MetaPage::read_header(&header, value_type.as_ref())?
-        {
-            Some((meta, codec)) => (meta.generation(), meta.roots()?, codec),
+        let (generation, roots, codec) = match MetaPage::read_header(&header)? {
+            Some((meta, found)) => (
+                meta.generation(),
+                meta.roots()?,
+                ValueCodec::new(found, &value_type)?,
+            ),
             None if is_new_file => {
-                let value_type = value_type.ok_or(StorageError::Corrupt)?;
                 // メタページより先に永続化しておけば、作る途中で落ちても一覧のないメタページを読まない
                 file.write(VariantsPage::PAGE_ID, VariantsPage::encode(&value_type)?)
                     .await?;
@@ -103,7 +104,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
                 (
                     0,
                     [None, None],
-                    ValueCodec::new(value_type.clone(), Some(&value_type))?,
+                    ValueCodec::new(value_type.clone(), &value_type)?,
                 )
             }
             None => return Err(StorageError::Corrupt.into()),
@@ -120,11 +121,6 @@ impl<V: DiskValue> SpatialIdMap<V> {
             applied: Mutex::default(),
             value: PhantomData,
         })
-    }
-
-    /// ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
-    pub fn variants(&self) -> &[String] {
-        self.codec.variants()
     }
 
     /// 空間に値を挿入する。既に値がある場所は上書きされる。

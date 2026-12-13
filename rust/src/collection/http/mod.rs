@@ -33,17 +33,25 @@ pub struct SpatialIdMap<V> {
     value: PhantomData<fn() -> V>,
 }
 
-impl SpatialIdMap<u8> {
-    /// 列挙型のファイルを開き、値をバリアントの番号で読む。番号の名前は [`variants`](Self::variants) で引く。
-    /// [`DiskValue`] を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
-    /// 列挙型でないファイルは [`StorageError::ValueTypeMismatch`] で開けない。
-    pub async fn open_enum(url: impl IntoUrl) -> Result<Self, Error> {
-        Self::open_enum_with_client(Self::shared_client()?, url).await
+impl ValueType {
+    /// HTTP 上の disk 形式のファイルから、記録されている値の型だけを読む。
+    pub async fn from_http(url: impl IntoUrl) -> Result<Self, Error> {
+        Self::from_http_with_client(SpatialIdMap::<()>::shared_client()?, url).await
     }
 
-    /// [`open_enum`](Self::open_enum) と同じだが、`client` で読む。
-    pub async fn open_enum_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
-        Self::open_raw(client, url, None).await
+    /// [`from_http`](Self::from_http) と同じだが、`client` で読む。
+    pub async fn from_http_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
+        let (_, _, header) = SpatialIdMap::<()>::fetch_header(&client, url).await?;
+        let (_, value_type) = MetaPage::read_header(&header)?.ok_or(StorageError::Corrupt)?;
+        Ok(value_type)
+    }
+}
+
+impl SpatialIdMap<u8> {
+    /// Wasm ブリッジ用。指定したバリアント名一覧で列挙型ファイルを開き、`variants` のインデックスで値を読む。
+    #[doc(hidden)]
+    pub async fn __open_enum(url: impl IntoUrl, variants: Vec<String>) -> Result<Self, Error> {
+        Self::open_raw(Self::shared_client()?, url, ValueType::Enum(variants)).await
     }
 }
 
@@ -72,21 +80,19 @@ impl<V: DiskValue> SpatialIdMap<V> {
 
     /// [`open`](Self::open) と同じだが、`client` で読む。
     pub async fn open_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
-        Self::open_raw(client, url, Some(&V::value_type())).await
+        Self::open_raw(client, url, V::value_type()).await
     }
 
-    async fn open_raw(
-        client: Client,
+    async fn fetch_header(
+        client: &Client,
         url: impl IntoUrl,
-        value_type: Option<&ValueType>,
-    ) -> Result<Self, Error> {
-        let url = url.into_url().map_err(StorageError::from)?;
+    ) -> Result<(Url, Option<HeaderValue>, Vec<Box<Page>>), StorageError> {
+        let url = url.into_url()?;
         let response = client
             .get(url.clone())
             .header(RANGE, Self::range_header(0..PageId::FIRST_NODE.0))
             .send()
-            .await
-            .map_err(StorageError::from)?;
+            .await?;
         Self::check_status(response.status())?;
         // `W/` 付きの ETag は If-Match の比較で一致しないので、送ると常に 412 になる
         let etag = response
@@ -94,15 +100,24 @@ impl<V: DiskValue> SpatialIdMap<V> {
             .get(ETAG)
             .filter(|etag| !etag.as_bytes().starts_with(b"W/"))
             .cloned();
-        let body = response.bytes().await.map_err(StorageError::from)?;
+        let body = response.bytes().await?;
         let header: Vec<_> = body
             .chunks(Page::SIZE)
             .take(PageId::FIRST_NODE.0 as usize)
             .map(Page::from_bytes)
             .collect();
-        let (meta, codec) =
-            MetaPage::read_header(&header, value_type)?.ok_or(StorageError::Corrupt)?;
+        Ok((url, etag, header))
+    }
+
+    async fn open_raw(
+        client: Client,
+        url: impl IntoUrl,
+        value_type: ValueType,
+    ) -> Result<Self, Error> {
+        let (url, etag, header) = Self::fetch_header(&client, url).await?;
+        let (meta, found) = MetaPage::read_header(&header)?.ok_or(StorageError::Corrupt)?;
         let roots = meta.roots()?;
+        let codec = ValueCodec::new(found, &value_type)?;
         Ok(SpatialIdMap {
             client,
             url,
@@ -112,11 +127,6 @@ impl<V: DiskValue> SpatialIdMap<V> {
             codec,
             value: PhantomData,
         })
-    }
-
-    /// ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
-    pub fn variants(&self) -> &[String] {
-        self.codec.variants()
     }
 
     /// 指定した空間と重なる領域を、指定した空間との共通部分に切り取って値とともに返す。

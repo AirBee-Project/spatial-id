@@ -1,7 +1,7 @@
 use super::Node;
 use crate::StorageError;
 use crate::collection::format::{DiskValue, ValueType};
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::boxed::Box;
 
 /// Node が持つ、エンコードした [`MAX_LEN`](Self::MAX_LEN) バイト以下の値のバイト列。一致の判定はバイト列で行う。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,26 +51,12 @@ pub(crate) struct ValueCodec {
 }
 
 impl ValueCodec {
-    /// 値の型が `found` のファイルを、値の型 `expected` で読み書きする。`expected` が [`None`] なら、列挙型のファイルをその一覧のまま読み書きする。
+    /// 値の型が `found` のファイルを、値の型 `expected` で読み書きする。
     ///
     /// 列挙型どうしなら、ファイルのバリアントがすべて `expected` にあれば読み書きできる。`expected` にだけあるバリアントは書けない。
     /// ほかの値の型は一致しなければならない。読み書きできなければ [`StorageError::ValueTypeMismatch`] を、
     /// `expected` をファイルに記録できなければ [`StorageError::Incompatible`] を返す。
-    pub(crate) fn new(
-        found: ValueType,
-        expected: Option<&ValueType>,
-    ) -> Result<Self, StorageError> {
-        let expected = match (expected, &found) {
-            (Some(expected), _) => expected.clone(),
-            (None, ValueType::Enum(_)) => found.clone(),
-            (None, _) => {
-                return Err(StorageError::ValueTypeMismatch {
-                    expected: ValueType::Enum(Vec::new()),
-                    found,
-                });
-            }
-        };
-        let expected = &expected;
+    pub(crate) fn new(found: ValueType, expected: &ValueType) -> Result<Self, StorageError> {
         if !expected.is_recordable() {
             return Err(StorageError::Incompatible);
         }
@@ -106,14 +92,6 @@ impl ValueCodec {
     /// ファイルに記録された値の型。
     pub(crate) fn file_type(&self) -> &ValueType {
         &self.file_type
-    }
-
-    /// ファイルに記録された列挙型のバリアントの名前を、ファイルの番号の順に並べたもの。列挙型でなければ空。
-    pub(crate) fn variants(&self) -> &[String] {
-        match &self.file_type {
-            ValueType::Enum(names) => names,
-            _ => &[],
-        }
     }
 
     // 表にない番号は、並びが同じでも通さない。u8 で開いたときは型が範囲を確かめないため
@@ -162,7 +140,7 @@ impl Node {
 mod tests {
     use super::*;
     use crate::collection::format::NodeKind;
-    use alloc::{string::ToString, vec};
+    use alloc::string::ToString;
 
     fn enum_type(names: &[&str]) -> ValueType {
         ValueType::Enum(names.iter().map(|name| name.to_string()).collect())
@@ -172,7 +150,7 @@ mod tests {
     #[test]
     fn codec_keeps_index_and_rejects_out_of_range() {
         let low_high = enum_type(&["low", "high"]);
-        let codec = ValueCodec::new(low_high.clone(), Some(&low_high)).unwrap();
+        let codec = ValueCodec::new(low_high.clone(), &low_high).unwrap();
         assert_eq!(codec.file_type(), &low_high);
         assert_eq!(codec.encode(&1u8).unwrap().as_bytes(), [1]);
         assert_eq!(codec.decode::<u8>(&EncodedValue::from_bytes(&[1])), Ok(1));
@@ -188,11 +166,10 @@ mod tests {
     fn codec_maps_variants_by_name() {
         let codec = ValueCodec::new(
             enum_type(&["low", "high"]),
-            Some(&enum_type(&["medium", "high", "low"])),
+            &enum_type(&["medium", "high", "low"]),
         )
         .unwrap();
         assert_eq!(codec.file_type(), &enum_type(&["low", "high"]));
-        assert_eq!(codec.variants(), ["low", "high"]);
         // 型の 1 番 high はファイルの 1 番、ファイルの 0 番 low は型の 2 番
         assert_eq!(codec.encode(&1u8).unwrap().as_bytes(), [1]);
         assert_eq!(codec.decode::<u8>(&EncodedValue::from_bytes(&[0])), Ok(2));
@@ -206,32 +183,16 @@ mod tests {
         let file = enum_type(&["low", "high"]);
         let expected = enum_type(&["low"]);
         assert_eq!(
-            ValueCodec::new(file.clone(), Some(&expected)).err(),
+            ValueCodec::new(file.clone(), &expected).err(),
             Some(StorageError::ValueTypeMismatch {
                 expected,
                 found: file
             })
         );
         assert_eq!(
-            ValueCodec::new(ValueType::Uint8, Some(&ValueType::Uint16)).err(),
+            ValueCodec::new(ValueType::Uint8, &ValueType::Uint16).err(),
             Some(StorageError::ValueTypeMismatch {
                 expected: ValueType::Uint16,
-                found: ValueType::Uint8
-            })
-        );
-    }
-
-    /// 型を渡さなければ、列挙型のファイルをその一覧のまま開き、列挙型でないファイルは開かない。
-    #[test]
-    fn codec_without_expected_uses_file_variants() {
-        let file = enum_type(&["low", "high"]);
-        let codec = ValueCodec::new(file.clone(), None).unwrap();
-        assert_eq!(codec.file_type(), &file);
-        assert_eq!(codec.encode(&1u8).unwrap().as_bytes(), [1]);
-        assert_eq!(
-            ValueCodec::new(ValueType::Uint8, None).err(),
-            Some(StorageError::ValueTypeMismatch {
-                expected: ValueType::Enum(vec![]),
                 found: ValueType::Uint8
             })
         );
@@ -242,7 +203,7 @@ mod tests {
     fn codec_rejects_unrecordable_expected() {
         let file = enum_type(&["low"]);
         assert_eq!(
-            ValueCodec::new(file, Some(&enum_type(&["low", "low"]))).err(),
+            ValueCodec::new(file, &enum_type(&["low", "low"])).err(),
             Some(StorageError::Incompatible)
         );
     }

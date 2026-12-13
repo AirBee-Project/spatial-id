@@ -140,7 +140,6 @@ async fn enum_matches_variants_by_name() {
     disk.close().await.unwrap();
 
     let mut disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
-    assert_eq!(disk.variants(), ["low", "high"]);
     assert!(matches!(
         disk.insert(a, ExtendedRisk::Medium).await,
         Err(Error::Storage(StorageError::Incompatible))
@@ -197,44 +196,13 @@ async fn reads_pages_in_few_round_trips() {
     );
 }
 
-/// open_enum はファイルに記録された一覧のまま開き、variants で番号の名前を引ける。
+/// ValueType::from_disk はファイルに記録された値の型だけを返し、存在しないファイルは作らずに失敗する。
 #[compio::test]
-async fn open_enum_reads_file_variants() {
-    let file = TempFile::new();
-    let a = SingleId::new(12, 0, 10, 20).unwrap();
-    let b = SingleId::new(12, 0, 11, 20).unwrap();
-    let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
-    disk.insert(a, Risk::High).await.unwrap();
-    disk.commit().await.unwrap();
-    disk.close().await.unwrap();
-
-    let mut disk = DiskMap::<u8>::open_enum(&file.0).await.unwrap();
-    assert_eq!(disk.variants(), ["low", "high"]);
-    let (_, index) = disk.get(a).await.unwrap().next().unwrap();
-    assert_eq!(disk.variants()[usize::from(index)], "high");
-    assert!(matches!(
-        disk.insert(b, 2).await,
-        Err(Error::Storage(StorageError::Incompatible))
-    ));
-    disk.insert(b, 0).await.unwrap();
-    disk.commit().await.unwrap();
-    disk.close().await.unwrap();
-
-    let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
-    let mut expected = MemMap::<Risk>::new();
-    expected.insert(a, Risk::High);
-    expected.insert(b, Risk::Low);
-    assert_eq!(entries(&disk), mem_entries(&expected));
-    disk.close().await.unwrap();
-}
-
-/// open_enum は、ファイルがなければ作らずに失敗し、列挙型でないファイルは開かない。
-#[compio::test]
-async fn open_enum_rejects_missing_or_other_file() {
+async fn value_type_from_disk_reads_header_without_creating() {
     let file = TempFile::new();
     let missing = file.0.with_extension("missing");
     assert!(matches!(
-        DiskMap::<u8>::open_enum(&missing).await,
+        ValueType::from_disk(&missing).await,
         Err(Error::Storage(StorageError::Io {
             kind: std::io::ErrorKind::NotFound,
             ..
@@ -242,14 +210,11 @@ async fn open_enum_rejects_missing_or_other_file() {
     ));
     assert!(!missing.exists());
 
-    let mut disk = DiskMap::<u8>::open(&file.0).await.unwrap();
+    let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
     disk.commit().await.unwrap();
     disk.close().await.unwrap();
-    assert!(matches!(
-        DiskMap::<u8>::open_enum(&file.0).await,
-        Err(Error::Storage(StorageError::ValueTypeMismatch {
-            found: ValueType::Uint8,
-            ..
-        }))
-    ));
+    assert_eq!(
+        ValueType::from_disk(&file.0).await.unwrap(),
+        ValueType::Enum(vec!["low".into(), "high".into()])
+    );
 }

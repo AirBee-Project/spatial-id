@@ -54,7 +54,6 @@ describe("SpatialIdMap.open の列挙型", () => {
     using map = await SpatialIdMap.open(url, ["high", "low", "medium"]);
     expect(await valueAt(map, high)).toBe("high");
     expect(await valueAt(map, low)).toBe("low");
-    expect(map.variants).toEqual(["low", "high"]);
   });
 
   it("値が文字列の enum で開ける", async () => {
@@ -66,9 +65,10 @@ describe("SpatialIdMap.open の列挙型", () => {
     expect(await valueAt(map, high)).toBe(Risk.High);
   });
 
-  it("enum で開くと、名前を知らなくても読め、一覧を variants で得られる", async () => {
-    using map = await SpatialIdMap.open(url, "enum");
-    expect(map.variants).toEqual(["low", "high"]);
+  it("valueType で型を確認してからそのまま open できる", async () => {
+    const valueType = await SpatialIdMap.valueType(url);
+    expect(valueType).toEqual(["low", "high"]);
+    using map = await SpatialIdMap.open(url, valueType);
     expect(await valueAt(map, low)).toBe("low");
   });
 

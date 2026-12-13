@@ -7,10 +7,10 @@ use crate::query::QueryNode;
 use crate::value::{Failure, Value};
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use js_sys::{Array, Promise, RangeError, TypeError};
+use spatial_id::RangeId;
 use spatial_id::collection::{DiskValue, ValueType, http};
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
-use spatial_id::{RangeId, StorageError};
 use std::marker::PhantomData;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -29,11 +29,6 @@ trait Decode: Send + Sync + 'static {
         query: Inner<Self::Disk, ReadAsync>,
         failure: &Failure,
     ) -> QueryNode<ReadAsync>;
-
-    /// 列挙型のバリアントの名前を番号の順に並べたもの。列挙型でなければ空。
-    fn variants(&self) -> &[Arc<str>] {
-        &[]
-    }
 
     /// `[ID の数値列, 値の配列]` を返す。
     fn encode_entries(
@@ -117,10 +112,6 @@ struct EnumNames(Arc<[Arc<str>]>);
 impl Decode for EnumNames {
     type Disk = u8;
 
-    fn variants(&self) -> &[Arc<str>] {
-        &self.0
-    }
-
     fn to_value(&self, index: u8) -> Result<Value, JsValue> {
         // 範囲外の番号は spatial_id 側の ValueCodec::decode が Corrupt で弾く
         Ok(Value::String(self.0[usize::from(index)].clone()))
@@ -172,8 +163,6 @@ trait RemoteMap {
 
     fn is_empty(&self) -> bool;
 
-    fn variants(&self) -> &[Arc<str>];
-
     fn node(self: Arc<Self>, failure: &Failure) -> QueryNode<ReadAsync>;
 }
 
@@ -219,10 +208,6 @@ impl<D: Decode> RemoteMap for Remote<D> {
 
     fn is_empty(&self) -> bool {
         self.map.is_empty()
-    }
-
-    fn variants(&self) -> &[Arc<str>] {
-        self.decode.variants()
     }
 
     fn node(self: Arc<Self>, failure: &Failure) -> QueryNode<ReadAsync> {
@@ -289,38 +274,16 @@ impl HttpSpatialIdMap {
     }
 
     /// 列挙型のファイルを開き、値をバリアントの名前の文字列で返す。
-    /// `variants` を渡すと、ファイルのバリアントがすべて `variants` にあるときだけ開く。
     #[wasm_bindgen(js_name = openEnum)]
     pub async fn open_enum(
         url: String,
-        variants: Option<Vec<String>>,
+        variants: Vec<String>,
     ) -> Result<HttpSpatialIdMap, JsValue> {
-        let map = http::SpatialIdMap::open_enum(url)
+        let map = http::SpatialIdMap::__open_enum(url, variants.clone())
             .await
             .map_err(to_js_error)?;
-        // TS の値の型は variants から決まるので、ファイルにそれ以外の名前があると型に収まらない値を返してしまう
-        if let Some(variants) = variants {
-            let duplicated = variants
-                .iter()
-                .enumerate()
-                .any(|(i, name)| variants[..i].contains(name));
-            if duplicated {
-                return Err(to_js_error(StorageError::Incompatible.into()).into());
-            }
-            if !map.variants().iter().all(|name| variants.contains(name)) {
-                return Err(to_js_error(
-                    StorageError::ValueTypeMismatch {
-                        expected: ValueType::Enum(variants),
-                        found: ValueType::Enum(map.variants().to_vec()),
-                    }
-                    .into(),
-                )
-                .into());
-            }
-        }
-        let names = map
-            .variants()
-            .iter()
+        let names = variants
+            .into_iter()
             .map(|name| Arc::from(name.as_str()))
             .collect();
         Ok(Self(Arc::new(Remote {
@@ -329,14 +292,18 @@ impl HttpSpatialIdMap {
         })))
     }
 
-    /// ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型でなければ空。
-    #[wasm_bindgen(getter)]
-    pub fn variants(&self) -> Vec<String> {
-        self.0
-            .variants()
-            .iter()
-            .map(|name| name.to_string())
-            .collect()
+    /// ファイルに記録されている値の型だけを読む。列挙型はバリアントの名前の配列、それ以外は型名の文字列を返す。
+    #[wasm_bindgen(js_name = valueType)]
+    pub async fn value_type(url: String) -> Result<JsValue, JsValue> {
+        let value_type = ValueType::from_http(url).await.map_err(to_js_error)?;
+        Ok(match value_type {
+            ValueType::Enum(variants) => variants
+                .into_iter()
+                .map(JsValue::from)
+                .collect::<Array>()
+                .into(),
+            other => JsValue::from_str(&other.to_string()),
+        })
     }
 
     #[wasm_bindgen(unchecked_return_type = "Promise<[Float64Array, unknown[]]>")]

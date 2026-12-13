@@ -22,12 +22,11 @@ import {
  *
  * `empty` は `undefined` で、整数の型は `number` で読む。`uint64` と `int64` も読めるが、`Number.MAX_SAFE_INTEGER` を超える値を読むと失敗する。
  * 列挙型はバリアントの名前の配列（`["low", "high"]`）か、値が文字列の TS の enum で指定し、名前の文字列で読む。ファイルのバリアントがすべて含まれていれば開け、並びはファイルと違ってよい。
- * バリアントの名前を知らなければ `enum` で開き、名前を `string` で読む。名前の一覧は {@link SpatialIdMap.variants} で得られる。
+ * 値の型を知らないファイルは {@link SpatialIdMap.valueType} で先に確認できる。
  */
 export type DiskValueType =
   | readonly string[]
   | Readonly<Record<string, string>>
-  | "enum"
   | "empty"
   | "uint8"
   | "uint16"
@@ -53,7 +52,7 @@ type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
       ? undefined
       : T extends "boolean"
         ? boolean
-        : T extends "string" | "enum"
+        : T extends "string"
           ? string
           : number;
 
@@ -85,6 +84,20 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   }
 
   /**
+   * `url` のファイルに記録されている値の型だけを読む。
+   *
+   * 列挙型のファイルならバリアントの名前の配列、それ以外なら型名の文字列を返す。返り値はそのまま {@link SpatialIdMap.open} に渡せる。
+   *
+   * @throws `TypeError` `url` を解決できないとき
+   * @throws `Error` 取得に失敗したとき、またはファイルが disk 形式でないとき
+   */
+  public static async valueType(url: string | URL): Promise<DiskValueType> {
+    return (await wasm().HttpSpatialIdMap.valueType(
+      resolveUrl(url),
+    )) as DiskValueType;
+  }
+
+  /**
    * `url` のファイルを開く。`valueType` はファイルに記録した値の型で、異なる型を渡すと失敗する。
    *
    * 相対 URL は、ブラウザではページの URL を基準に解決する。
@@ -98,9 +111,6 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   ): Promise<SpatialIdMap<DiskValueOf<T>>> {
     const http = wasm().HttpSpatialIdMap;
     const resolved = resolveUrl(url);
-    if (valueType === "enum") {
-      return new SpatialIdMap(await http.openEnum(resolved, undefined));
-    }
     if (typeof valueType === "string") {
       return new SpatialIdMap(await http.open(resolved, valueType));
     }
@@ -123,13 +133,6 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
       throw new TypeError("enum variants must be strings");
     }
     return new SpatialIdMap(await http.openEnum(resolved, variants));
-  }
-
-  /**
-   * ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
-   */
-  public get variants(): readonly string[] {
-    return this.owner.raw.variants;
   }
 
   /**
