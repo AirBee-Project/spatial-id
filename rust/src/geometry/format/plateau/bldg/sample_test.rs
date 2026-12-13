@@ -14,30 +14,26 @@ use crate::{CoverRangeIds, CoverSingleIds, SingleId};
 
 const Z: u8 = 23;
 
-/// 型付きのフィールドだけ。スナップショットを [`Attribute`] の `Debug` と同じ形にするため、同じ名前にする。
+/// 型付きアクセサの値をまとめたスナップショット用の構造体。
 #[derive(Debug)]
 #[allow(dead_code)]
 struct BldgAttribute<'a> {
-    gml_id: &'a str,
-    uro_building_id: &'a str,
-    uro_city_code: &'a str,
-    class_code: &'a str,
-    measured_height: Option<f64>,
-    lod1_height_type: Option<i32>,
-    uro_prefecture_code: Option<&'a str>,
+    gml_id: Option<&'a str>,
+    building_id: Option<&'a str>,
+    city_code: Option<&'a str>,
+    prefecture_code: Option<&'a str>,
     usage: Option<BldgUsage>,
+    measured_height: Option<f64>,
 }
 
 fn typed(a: &Attribute) -> BldgAttribute<'_> {
     BldgAttribute {
-        gml_id: &a.gml_id,
-        uro_building_id: &a.uro_building_id,
-        uro_city_code: &a.uro_city_code,
-        class_code: &a.class_code,
-        measured_height: a.measured_height,
-        lod1_height_type: a.lod1_height_type,
-        uro_prefecture_code: a.uro_prefecture_code.as_deref(),
-        usage: a.usage,
+        gml_id: a.gml_id(),
+        building_id: a.building_id(),
+        city_code: a.city_code(),
+        prefecture_code: a.prefecture_code(),
+        usage: a.usage(),
+        measured_height: a.measured_height(),
     }
 }
 
