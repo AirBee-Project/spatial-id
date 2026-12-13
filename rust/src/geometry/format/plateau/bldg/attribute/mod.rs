@@ -1,5 +1,6 @@
 mod area_classification_type;
 mod class;
+mod districts_and_zones_type;
 mod fireproof_structure_type;
 mod land_use_type;
 mod lod1_height_type;
@@ -10,6 +11,7 @@ mod usage;
 
 pub use area_classification_type::AreaClassificationType;
 pub use class::BldgClass;
+pub use districts_and_zones_type::DistrictsAndZonesType;
 pub use fireproof_structure_type::FireproofStructureType;
 pub use land_use_type::LandUseType;
 pub use lod1_height_type::Lod1HeightType;
@@ -130,6 +132,20 @@ impl BldgAttribute {
     /// 明示されている場合に返る。
     pub fn land_use_type(&self) -> Option<LandUseType> {
         self.detail_attr("landUseType").and_then(|t| t.parse().ok())
+    }
+
+    /// 地域地区の区分（`uro:buildingDetailAttribute/uro:BuildingDetailAttribute/uro:districtsAndZonesType`）。
+    ///
+    /// 複数の地域地区が重複指定されることがあるためイテレータで返す。
+    /// [`DistrictsAndZonesType`] にない標準外コードはスキップされる
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn districts_and_zones_types(&self) -> impl Iterator<Item = DistrictsAndZonesType> + '_ {
+        self.element
+            .get(&["buildingDetailAttribute", "BuildingDetailAttribute"])
+            .into_iter()
+            .flat_map(|detail| detail.children.iter())
+            .filter(|c| c.local_name() == "districtsAndZonesType")
+            .filter_map(|c| c.text.parse().ok())
     }
 
     /// 計測高さ（`bldg:measuredHeight`、単位: m）。

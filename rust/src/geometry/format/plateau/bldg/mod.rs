@@ -31,7 +31,8 @@ use core::str::FromStr;
 
 pub use attribute::{
     AreaClassificationType, BldgAttribute, BldgClass, BldgUsage, BuildingStructureType,
-    FireproofStructureType, LandUseType, Lod1HeightType, RoofType, UrbanPlanType,
+    DistrictsAndZonesType, FireproofStructureType, LandUseType, Lod1HeightType, RoofType,
+    UrbanPlanType,
 };
 
 use super::Feature;
