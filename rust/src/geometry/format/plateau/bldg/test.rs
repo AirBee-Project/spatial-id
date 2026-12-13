@@ -6,7 +6,7 @@ use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
 use super::{
     AreaClassificationType, BldgClass, BldgFile, BldgShape, BldgUsage, BuildingStructureType,
-    DistrictsAndZonesType, FireproofStructureType, LandUseType, Lod1HeightType, RoofType,
+    DistrictsAndZonesType, FireproofStructureType, LandUseType, Lod1HeightType, LodType, RoofType,
     UrbanPlanType,
 };
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
@@ -78,6 +78,8 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
             </uro:BuildingDetailAttribute></uro:buildingDetailAttribute>
             <uro:bldgDataQualityAttribute><uro:DataQualityAttribute>
                 <uro:lod1HeightType codeSpace="x">2</uro:lod1HeightType>
+                <uro:lodType codeSpace="x">2.0</uro:lodType>
+                <uro:lodType codeSpace="x">3.1</uro:lodType>
             </uro:DataQualityAttribute></uro:bldgDataQualityAttribute>
         </bldg:Building></core:cityObjectMember>"#
     )
@@ -129,6 +131,10 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(
         attribute.lod1_height_type(),
         Some(Lod1HeightType::PointCloudMedian)
+    );
+    assert_eq!(
+        attribute.lod_types().collect::<Vec<_>>(),
+        [LodType::Lod2_0, LodType::Lod3_1]
     );
     assert!(matches!(file.buildings[0].shape, BldgShape::Solid(_)));
     assert!(file.cover_single_ids(24).unwrap().next().is_some());

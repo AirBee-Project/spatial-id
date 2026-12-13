@@ -4,6 +4,7 @@ mod districts_and_zones_type;
 mod fireproof_structure_type;
 mod land_use_type;
 mod lod1_height_type;
+mod lod_type;
 mod roof_type;
 mod structure_type;
 mod urban_plan_type;
@@ -14,6 +15,7 @@ pub use class::BldgClass;
 pub use districts_and_zones_type::DistrictsAndZonesType;
 pub use fireproof_structure_type::FireproofStructureType;
 pub use land_use_type::LandUseType;
+pub use lod_type::LodType;
 pub use lod1_height_type::Lod1HeightType;
 pub use roof_type::RoofType;
 pub use structure_type::BuildingStructureType;
@@ -158,20 +160,22 @@ impl BldgAttribute {
     /// 要素がない場合や [`Lod1HeightType`] にない標準外コードの場合は `None` を返す
     /// （生の値は [`Self::element`] から取得できる）。
     pub fn lod1_height_type(&self) -> Option<Lod1HeightType> {
-        // i-UR のバージョンで、品質属性を囲む要素の名前が違う。
-        self.text(&[
-            "buildingDataQualityAttribute",
-            "BuildingDataQualityAttribute",
-            "lod1HeightType",
-        ])
-        .or_else(|| {
-            self.text(&[
-                "bldgDataQualityAttribute",
-                "DataQualityAttribute",
-                "lod1HeightType",
-            ])
-        })
-        .and_then(|t| t.parse().ok())
+        self.quality_element()
+            .and_then(|q| q.get(&["lod1HeightType"]))
+            .and_then(|e| e.text.parse().ok())
+    }
+
+    /// 建築物モデルの LOD 詳細区分（`uro:lodType`）。
+    ///
+    /// 複数指定されることがあるためイテレータで返す。
+    /// [`LodType`] にない標準外コードはスキップされる
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn lod_types(&self) -> impl Iterator<Item = LodType> + '_ {
+        self.quality_element()
+            .into_iter()
+            .flat_map(|q| q.children.iter())
+            .filter(|c| c.local_name() == "lodType")
+            .filter_map(|c| c.text.parse().ok())
     }
 
     fn text(&self, path: &[&str]) -> Option<&str> {
@@ -184,6 +188,19 @@ impl BldgAttribute {
 
     fn detail_attr(&self, name: &str) -> Option<&str> {
         self.text(&["buildingDetailAttribute", "BuildingDetailAttribute", name])
+    }
+
+    fn quality_element(&self) -> Option<&Element> {
+        // i-UR のバージョンで、品質属性を囲む要素の名前が違う。
+        self.element
+            .get(&[
+                "buildingDataQualityAttribute",
+                "BuildingDataQualityAttribute",
+            ])
+            .or_else(|| {
+                self.element
+                    .get(&["bldgDataQualityAttribute", "DataQualityAttribute"])
+            })
     }
 }
 
