@@ -4,6 +4,7 @@ mod lod_type;
 mod railway_function;
 mod section_type;
 mod square_function;
+mod track_function;
 mod usage;
 mod width_type;
 
@@ -13,6 +14,7 @@ pub use lod_type::RoadLodType;
 pub use railway_function::RailwayFunction;
 pub use section_type::RoadSectionType;
 pub use square_function::SquareFunction;
+pub use track_function::TrackFunction;
 pub use usage::TranUsage;
 pub use width_type::RoadWidthType;
 
@@ -83,6 +85,17 @@ impl TranAttribute {
     /// `None` を返す（生の値は [`Self::element`] から取得できる）。
     pub fn square_function(&self) -> Option<SquareFunction> {
         self.is_feature("Square")
+            .then(|| self.text(&["function"]))
+            .flatten()
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 徒歩道の種別（`tran:Track` 直下の `tran:function`）。
+    ///
+    /// 地物が `Track` 以外の場合、要素がない場合、または [`TrackFunction`] にない標準外コードの場合は
+    /// `None` を返す（生の値は [`Self::element`] から取得できる）。
+    pub fn track_function(&self) -> Option<TrackFunction> {
+        self.is_feature("Track")
             .then(|| self.text(&["function"]))
             .flatten()
             .and_then(|t| t.parse().ok())
