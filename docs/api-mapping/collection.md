@@ -31,7 +31,6 @@
 | 格納されている最大ズームレベルを返す | `max_zoomlevel()` | `max_zoomlevel()` | `max_zoomlevel()` | — | — |
 | 格納されている値の最小・最大を返す | `value_range()` | `value_range()` | `value_range()` | — | — |
 | 値の範囲・集合でフィルタする | `filter_range(range)`, `filter_values(values)` | — | — | — | — |
-| 指定領域のシャードを2分割する | `split_shard(region)` | — | — | — | — |
 | 全要素を削除する | `clear()` | `clear()` | — | `clear()` | — |
 | 内部構造を圧縮・最適化する | `compact()` | `compact()` | — | — | — |
 | 変更を確定 / 破棄 / クローズする | — | `commit()`, `abort()`, `close()` | — | — | — |
