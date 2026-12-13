@@ -9,35 +9,35 @@ use hashbrown::HashSet;
 use insta::glob;
 
 use super::super::test::{counts_snapshot, ids_snapshot};
-use super::{BldgAttribute as Attribute, BldgFile, BldgUsage};
+use super::{BldgAttribute as Attribute, BldgClass, BldgFile, BldgUsage, Lod1HeightType};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId};
 
 const Z: u8 = 23;
 
-/// 型付きのフィールドだけ。スナップショットを [`Attribute`] の `Debug` と同じ形にするため、同じ名前にする。
+/// 型付きアクセサの値をまとめたスナップショット用の構造体。
 #[derive(Debug)]
 #[allow(dead_code)]
 struct BldgAttribute<'a> {
-    gml_id: &'a str,
-    uro_building_id: &'a str,
-    uro_city_code: &'a str,
-    class_code: &'a str,
-    measured_height: Option<f64>,
-    lod1_height_type: Option<i32>,
-    uro_prefecture_code: Option<&'a str>,
+    gml_id: Option<&'a str>,
+    building_id: Option<&'a str>,
+    city_code: Option<&'a str>,
+    prefecture_code: Option<&'a str>,
+    class: Option<BldgClass>,
     usage: Option<BldgUsage>,
+    measured_height: Option<f64>,
+    lod1_height_type: Option<Lod1HeightType>,
 }
 
 fn typed(a: &Attribute) -> BldgAttribute<'_> {
     BldgAttribute {
-        gml_id: &a.gml_id,
-        uro_building_id: &a.uro_building_id,
-        uro_city_code: &a.uro_city_code,
-        class_code: &a.class_code,
-        measured_height: a.measured_height,
-        lod1_height_type: a.lod1_height_type,
-        uro_prefecture_code: a.uro_prefecture_code.as_deref(),
-        usage: a.usage,
+        gml_id: a.gml_id(),
+        building_id: a.building_id(),
+        city_code: a.city_code(),
+        prefecture_code: a.prefecture_code(),
+        class: a.class(),
+        usage: a.usage(),
+        measured_height: a.measured_height(),
+        lod1_height_type: a.lod1_height_type(),
     }
 }
 
@@ -97,4 +97,21 @@ fn bldg_range_with_attr() {
             typed,
         ));
     });
+}
+
+#[test]
+fn bldg_non_standard_class_code_falls_back_to_element() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../assets/plateau/bldg/48317504_bldg_6697_op.gml");
+    let file = bldg(&path);
+
+    let tanks: Vec<_> = file
+        .buildings
+        .iter()
+        .filter(|b| b.attribute.element.get(&["class"]).map(|e| e.text.as_str()) == Some("4231"))
+        .collect();
+    assert_eq!(tanks.len(), 15);
+    for tank in tanks {
+        assert_eq!(tank.attribute.class(), None);
+    }
 }

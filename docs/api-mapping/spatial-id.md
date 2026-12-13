@@ -16,6 +16,8 @@ Rust では `SpatialId` トレイトおよび標準トレイト、TypeScript で
 | 文字列表現を返す | `Display` (`to_string`) | `toString()` |
 | 値として等しいか判定する | `Eq` / `PartialEq` (`==`) | `equals(other)` |
 | `RangeId` へ変換する | `Into<RangeId>` | `toRangeId()` |
+| 1:1 で変換できる場合に `SingleId` へ変換する | `TryInto<SingleId>` | `toSingleId()` |
+| 1:1 で変換できる場合に `FlexId` へ変換する | `TryInto<FlexId>` | `toFlexId()` |
 | `FlexId` の列へ分解する | `flex_ids()` | `flexIds()` / `[Symbol.iterator]()` |
 | `SingleId` の列へ分解する | `single_ids()` | `singleIds()` |
 | 空間3軸（F/X/Y）の中心座標を返す | `spatial_center()` | `spatialCenter()` |

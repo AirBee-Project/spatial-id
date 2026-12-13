@@ -18,6 +18,18 @@ export abstract class SpatialIdBase implements Iterable<FlexId> {
   public abstract toRangeId(): RangeId;
 
   /**
+   * 1:1 で変換できる場合に {@link SingleId} へ変換する。
+   * 複数の要素への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public abstract toSingleId(): SingleId;
+
+  /**
+   * 1:1 で変換できる場合に {@link FlexId} へ変換する。
+   * 複数の要素への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public abstract toFlexId(): FlexId;
+
+  /**
    * 同じ型で、すべての値が等しいかを判定する。
    *
    * 参照比較ではなく値で比べる。`Map` のキーや `Set` の要素として使うときは、
