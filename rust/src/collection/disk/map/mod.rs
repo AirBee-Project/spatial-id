@@ -17,7 +17,7 @@ pub struct SpatialIdMap<V> {
 
 impl SpatialIdMap<u8> {
     /// バリアントの名前が `variants` のファイルを開き、値をバリアントの番号で読み書きする。存在しなければ空のファイルを作る。
-    /// [`DiskEnum`](super::DiskEnum) を実装した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
+    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
     pub async fn open_enum(path: impl AsRef<Path>, variants: Vec<String>) -> Result<Self, Error> {
         Ok(Self {
             inner: FlexTreeCore::open(path, ValueType::Enum(variants)).await?,

@@ -4,4 +4,4 @@ mod set;
 mod tree;
 
 pub use self::{map::SpatialIdMap, set::SpatialIdSet};
-pub use crate::collection::{DiskEnum, DiskValue, ValueType};
+pub use crate::collection::{DiskValue, ValueType};

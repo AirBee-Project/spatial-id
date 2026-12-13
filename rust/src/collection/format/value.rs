@@ -13,7 +13,7 @@ use core::fmt;
 /// | [`Uint8`](Self::Uint8)〜[`Uint64`](Self::Uint64) | ビッグエンディアン | `u8`〜`u64` | `number` |
 /// | [`Int8`](Self::Int8)〜[`Int64`](Self::Int64) | ビッグエンディアン（2 の補数） | `i8`〜`i64` | `number` |
 /// | [`String`](Self::String) | UTF-8 | `String` | `string` |
-/// | [`Enum`](Self::Enum) | バリアントの番号 1 バイト | [`DiskEnum`] を実装した型 | バリアントの名前の `string` |
+/// | [`Enum`](Self::Enum) | バリアントの番号 1 バイト | [`DiskValue`] を derive した列挙型 | バリアントの名前の `string` |
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ValueType {
@@ -55,7 +55,23 @@ impl fmt::Display for ValueType {
 
 /// disk 形式の SpatialIdMap に入れられる値。値とバイト列を相互に変換する。
 ///
-/// [`ValueType`] の表の型だけが実装する。列挙型は [`DiskEnum`] を実装すると使える。
+/// [`ValueType`] の表の型だけが実装する。列挙型は同じ名前の derive マクロで実装でき、
+/// バリアントの名前の一覧を [`ValueType::Enum`] としてファイルに記録し、値はバリアントの番号で書く。
+/// 属性はマクロの説明にある。
+///
+/// ```
+/// use spatial_id::collection::{DiskValue, ValueType};
+///
+/// #[derive(Clone, DiskValue)]
+/// #[disk_value(rename_all = "lowercase")]
+/// enum Risk {
+///     Low,
+///     #[disk_value(rename = "very-high")]
+///     VeryHigh,
+/// }
+///
+/// assert_eq!(Risk::value_type(), ValueType::Enum(vec!["low".into(), "very-high".into()]));
+/// ```
 pub trait DiskValue: Clone + sealed::Sealed {
     /// ファイルに記録し、別の型で開こうとしたときに見つけるための値の型。
     fn value_type() -> ValueType;
@@ -66,61 +82,6 @@ pub trait DiskValue: Clone + sealed::Sealed {
 
     /// [`encode`](Self::encode) の逆。値として不正なバイト列なら [`StorageError::Corrupt`] を返す。
     fn decode(bytes: &[u8]) -> Result<Self, StorageError>;
-}
-
-/// disk 形式のファイルに値として入れられる、バリアントの一覧が決まった列挙型。
-///
-/// 実装すると [`DiskValue`] になり、バリアントの名前の一覧を [`ValueType::Enum`] としてファイルに記録する。
-/// ふつうは同じ名前の derive マクロで実装する。属性はマクロの説明にある。
-///
-/// ```
-/// use spatial_id::collection::DiskEnum;
-///
-/// #[derive(Clone, PartialEq, DiskEnum)]
-/// #[disk_enum(rename_all = "lowercase")]
-/// enum Risk {
-///     Low,
-///     #[disk_enum(rename = "very-high")]
-///     VeryHigh,
-/// }
-///
-/// let names: Vec<_> = Risk::VARIANTS.iter().map(|(_, name)| *name).collect();
-/// assert_eq!(names, ["low", "very-high"]);
-/// ```
-pub trait DiskEnum: Clone + PartialEq + 'static {
-    /// すべてのバリアントと、その名前の組。
-    ///
-    /// 並び順の番号を値のバイト列にするので、ファイルを作ったあとに並びや名前を変えると別の値の型になる。
-    /// バリアントは 256 個まで、名前は 1 つ 255 バイトまでで、名前は重複させない。
-    const VARIANTS: &'static [(Self, &'static str)];
-}
-
-impl<E: DiskEnum> DiskValue for E {
-    fn value_type() -> ValueType {
-        ValueType::Enum(E::VARIANTS.iter().map(|(_, name)| (*name).into()).collect())
-    }
-
-    /// # Panics
-    ///
-    /// 自身が [`DiskEnum::VARIANTS`] に含まれていないとき。
-    fn encode(&self) -> impl AsRef<[u8]> {
-        const { assert!(E::VARIANTS.len() <= 1 << u8::BITS) };
-        let index = E::VARIANTS
-            .iter()
-            .position(|(variant, _)| variant == self)
-            .expect("DiskEnum::VARIANTS に含まれていない値は書き込めない");
-        [index as u8]
-    }
-
-    fn decode(bytes: &[u8]) -> Result<Self, StorageError> {
-        match bytes {
-            [index] => E::VARIANTS
-                .get(usize::from(*index))
-                .map(|(variant, _)| variant.clone())
-                .ok_or(StorageError::Corrupt),
-            _ => Err(StorageError::Corrupt),
-        }
-    }
 }
 
 impl DiskValue for () {
@@ -205,11 +166,10 @@ impl DiskValue for String {
     }
 }
 
-// 外部から名前を参照できないので、DiskValue をこのクレートの型と DiskEnum だけに限れる
-mod sealed {
+// 外部から名前を参照できないので、DiskValue をこのクレートの型と derive マクロで実装した型だけに限れる。
+// マクロからは doc に出さない crate::__private を通して参照する
+pub(crate) mod sealed {
     pub trait Sealed {}
-
-    impl<E: super::DiskEnum> Sealed for E {}
 
     macro_rules! impl_sealed {
         ($($t:ty),*) => {$(impl Sealed for $t {})*};

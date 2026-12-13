@@ -9,26 +9,27 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
 use syn::{Data, DeriveInput, Error, Fields, Ident, LitStr, parse_macro_input};
 
-/// `DiskEnum` を実装する。フィールドを持たないバリアントだけの、ジェネリクスのない列挙型に使える。
+/// 列挙型に `DiskValue` を実装する。フィールドを持たないバリアントだけの、ジェネリクスのない列挙型に使える。
 ///
-/// バリアントの名前は、既定では識別子のまま（`Low` なら `"Low"`）にする。次の属性で変えられる。
+/// バリアントの名前の一覧をファイルに記録し、値はバリアントの番号で書く。
+/// 名前は、既定では識別子のまま（`Low` なら `"Low"`）にする。次の属性で変えられる。
 ///
-/// - 列挙型に `#[disk_enum(rename_all = "...")]`: すべての名前の書き方を変える。
+/// - 列挙型に `#[disk_value(rename_all = "...")]`: すべての名前の書き方を変える。
 ///   `lowercase`、`UPPERCASE`、`PascalCase`、`camelCase`、`snake_case`、`SCREAMING_SNAKE_CASE`、
 ///   `kebab-case`、`SCREAMING-KEBAB-CASE` から選ぶ。
-/// - バリアントに `#[disk_enum(rename = "...")]`: そのバリアントの名前を指定する。`rename_all` より優先する。
+/// - バリアントに `#[disk_value(rename = "...")]`: そのバリアントの名前を指定する。`rename_all` より優先する。
 ///
 /// 名前が重複するか、255 バイトを超えるか、バリアントが 256 個を超えるとコンパイルエラーになる。
-/// 例は `spatial_id::collection::DiskEnum` トレイトの説明にある。
-#[proc_macro_derive(DiskEnum, attributes(disk_enum))]
-pub fn derive_disk_enum(input: TokenStream) -> TokenStream {
+/// ファイルを作ったあとにバリアントの並びや名前を変えると、そのファイルは開けなくなる。
+#[proc_macro_derive(DiskValue, attributes(disk_value))]
+pub fn derive_disk_value(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     DiskEnum::try_from(input)
         .map_or_else(Error::into_compile_error, ToTokens::into_token_stream)
         .into()
 }
 
-/// `DiskEnum` を実装する列挙型と、そのバリアントの識別子と名前。
+/// `DiskValue` を実装する列挙型と、そのバリアントの識別子と名前。
 struct DiskEnum {
     ident: Ident,
     variants: Vec<(Ident, String)>,
@@ -41,20 +42,20 @@ impl TryFrom<DeriveInput> for DiskEnum {
         let Data::Enum(data) = input.data else {
             return Err(Error::new_spanned(
                 input.ident,
-                "DiskEnum can only be derived for enums",
+                "DiskValue can only be derived for enums",
             ));
         };
         if !input.generics.params.is_empty() {
             return Err(Error::new_spanned(
                 input.generics,
-                "DiskEnum cannot be derived for generic enums",
+                "DiskValue cannot be derived for generic enums",
             ));
         }
         // ファイルには番号を 1 バイトで書く
         if data.variants.len() > 1 << u8::BITS {
             return Err(Error::new_spanned(
                 input.ident,
-                "DiskEnum supports at most 256 variants",
+                "DiskValue supports at most 256 variants",
             ));
         }
 
@@ -62,7 +63,7 @@ impl TryFrom<DeriveInput> for DiskEnum {
         for attr in input
             .attrs
             .iter()
-            .filter(|a| a.path().is_ident("disk_enum"))
+            .filter(|a| a.path().is_ident("disk_value"))
         {
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("rename_all") {
@@ -79,14 +80,14 @@ impl TryFrom<DeriveInput> for DiskEnum {
             if !matches!(variant.fields, Fields::Unit) {
                 return Err(Error::new_spanned(
                     variant.fields,
-                    "DiskEnum variants must not have fields",
+                    "DiskValue variants must not have fields",
                 ));
             }
             let mut rename = None;
             for attr in variant
                 .attrs
                 .iter()
-                .filter(|a| a.path().is_ident("disk_enum"))
+                .filter(|a| a.path().is_ident("disk_value"))
             {
                 attr.parse_nested_meta(|meta| {
                     if meta.path.is_ident("rename") {
@@ -106,13 +107,13 @@ impl TryFrom<DeriveInput> for DiskEnum {
             if name.len() > usize::from(u8::MAX) {
                 return Err(Error::new_spanned(
                     variant.ident,
-                    "DiskEnum variant names must be at most 255 bytes",
+                    "DiskValue variant names must be at most 255 bytes",
                 ));
             }
             if variants.iter().any(|(_, other)| *other == name) {
                 return Err(Error::new_spanned(
                     variant.ident,
-                    format!("duplicate DiskEnum variant name `{name}`"),
+                    format!("duplicate DiskValue variant name `{name}`"),
                 ));
             }
             variants.push((variant.ident, name));
@@ -128,9 +129,27 @@ impl ToTokens for DiskEnum {
     fn to_tokens(&self, tokens: &mut TokenStream2) {
         let ident = &self.ident;
         let (variants, names): (Vec<_>, Vec<_>) = self.variants.iter().cloned().unzip();
+        let indexes: Vec<u8> = (0..=u8::MAX).take(variants.len()).collect();
         tokens.extend(quote! {
-            impl ::spatial_id::collection::DiskEnum for #ident {
-                const VARIANTS: &'static [(Self, &'static str)] = &[#((Self::#variants, #names)),*];
+            impl ::spatial_id::__private::Sealed for #ident {}
+
+            impl ::spatial_id::collection::DiskValue for #ident {
+                fn value_type() -> ::spatial_id::collection::ValueType {
+                    ::spatial_id::collection::ValueType::Enum(::spatial_id::__private::vec![
+                        #(::spatial_id::__private::String::from(#names)),*
+                    ])
+                }
+
+                fn encode(&self) -> impl ::core::convert::AsRef<[u8]> {
+                    [match self { #(Self::#variants => #indexes,)* }]
+                }
+
+                fn decode(bytes: &[u8]) -> ::core::result::Result<Self, ::spatial_id::StorageError> {
+                    match bytes {
+                        #([#indexes] => ::core::result::Result::Ok(Self::#variants),)*
+                        _ => ::core::result::Result::Err(::spatial_id::StorageError::Corrupt),
+                    }
+                }
             }
         });
     }

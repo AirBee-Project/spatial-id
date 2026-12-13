@@ -1,5 +1,5 @@
 use super::{TempFile, entries, mem_entries};
-use crate::collection::{DiskEnum, ValueType};
+use crate::collection::{DiskValue, ValueType};
 use crate::collection::{disk::SpatialIdMap as DiskMap, mem::SpatialIdMap as MemMap};
 use crate::{Error, SingleId, StorageError};
 
@@ -82,26 +82,19 @@ async fn rejects_file_of_other_value_type() {
     ));
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, DiskValue)]
+#[disk_value(rename_all = "lowercase")]
 enum Risk {
     Low,
     High,
 }
 
-impl DiskEnum for Risk {
-    const VARIANTS: &'static [(Self, &'static str)] = &[(Risk::Low, "low"), (Risk::High, "high")];
-}
-
 /// バリアントの並びだけが違う列挙型。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, DiskValue)]
+#[disk_value(rename_all = "lowercase")]
 enum ReorderedRisk {
     High,
     Low,
-}
-
-impl DiskEnum for ReorderedRisk {
-    const VARIANTS: &'static [(Self, &'static str)] =
-        &[(ReorderedRisk::High, "high"), (ReorderedRisk::Low, "low")];
 }
 
 /// 列挙型の値は開き直しても同じバリアントで読め、バリアントの並びが違う型では開けない。

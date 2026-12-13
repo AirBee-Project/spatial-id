@@ -22,7 +22,7 @@ impl From<SpatialIdSet> for SpatialIdMap<()> {
 
 impl SpatialIdMap<u8> {
     /// バリアントの名前が `variants` のファイルを開き、値をバリアントの番号で読む。
-    /// [`DiskEnum`](super::DiskEnum) を実装した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
+    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
     pub async fn open_enum(url: impl IntoUrl, variants: Vec<String>) -> Result<Self, Error> {
         Self::open_enum_with_client(RemoteTree::<u8>::shared_client()?, url, variants).await
     }

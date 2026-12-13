@@ -18,7 +18,8 @@ mod value;
 
 #[cfg(any(feature = "disk", feature = "http"))]
 pub(crate) use self::page_cache::PageCache;
-pub use self::value::{DiskEnum, DiskValue, ValueType};
+pub(crate) use self::value::sealed;
+pub use self::value::{DiskValue, ValueType};
 #[cfg(any(feature = "disk", feature = "http"))]
 pub(crate) use self::{leaves::Leaves, meta_page::MetaPage, node::EncodedValue, node::Node};
 #[cfg(any(feature = "disk", feature = "http"))]
