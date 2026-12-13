@@ -1,11 +1,13 @@
 mod class;
 mod function;
+mod lod_type;
 mod section_type;
 mod usage;
 mod width_type;
 
 pub use class::TranClass;
 pub use function::TranFunction;
+pub use lod_type::RoadLodType;
 pub use section_type::RoadSectionType;
 pub use usage::TranUsage;
 pub use width_type::RoadWidthType;
@@ -82,6 +84,19 @@ impl TranAttribute {
             .and_then(|t| t.parse().ok())
     }
 
+    /// 道路モデルの LOD 詳細区分（`uro:lodType`）。
+    ///
+    /// 複数指定されることがあるためイテレータで返す。
+    /// [`RoadLodType`] にない標準外コードはスキップされる
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn lod_types(&self) -> impl Iterator<Item = RoadLodType> + '_ {
+        self.quality_element()
+            .into_iter()
+            .flat_map(|q| q.children.iter())
+            .filter(|c| c.local_name() == "lodType")
+            .filter_map(|c| c.text.parse().ok())
+    }
+
     fn is_road(&self) -> bool {
         self.element.local_name() == "Road"
     }
@@ -92,6 +107,16 @@ impl TranAttribute {
 
     fn structure_attr(&self, name: &str) -> Option<&str> {
         self.text(&["roadStructureAttribute", "RoadStructureAttribute", name])
+    }
+
+    fn quality_element(&self) -> Option<&Element> {
+        // i-UR のバージョンで、品質属性を囲む要素の名前が違う。
+        self.element
+            .get(&["tranDataQualityAttribute", "DataQualityAttribute"])
+            .or_else(|| {
+                self.element
+                    .get(&["roadDataQualityAttribute", "RoadDataQualityAttribute"])
+            })
     }
 }
 

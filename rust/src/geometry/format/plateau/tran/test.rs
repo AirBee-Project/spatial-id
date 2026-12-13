@@ -3,7 +3,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::super::test::city_model;
-use super::{RoadSectionType, RoadWidthType, TranClass, TranFile, TranFunction, TranUsage};
+use super::{
+    RoadLodType, RoadSectionType, RoadWidthType, TranClass, TranFile, TranFunction, TranUsage,
+};
 use crate::{Coordinate, CoverSingleIds, Point};
 
 pub(in super::super) fn road(id: &str, attributes: &str, traffic_area: &str) -> String {
@@ -29,7 +31,7 @@ fn tran_reads_road_and_keeps_parent_attributes() {
     </tran:TrafficArea></tran:trafficArea>"#;
     let file: TranFile = city_model(&road(
         "r1",
-        "<tran:class>1040</tran:class><tran:function>4</tran:function><tran:usage>1</tran:usage><tran:usage>5</tran:usage><uro:roadStructureAttribute><uro:RoadStructureAttribute><uro:sectionType>3</uro:sectionType><uro:widthType>2</uro:widthType></uro:RoadStructureAttribute></uro:roadStructureAttribute>",
+        "<tran:class>1040</tran:class><tran:function>4</tran:function><tran:usage>1</tran:usage><tran:usage>5</tran:usage><uro:roadStructureAttribute><uro:RoadStructureAttribute><uro:sectionType>3</uro:sectionType><uro:widthType>2</uro:widthType></uro:RoadStructureAttribute></uro:roadStructureAttribute><uro:tranDataQualityAttribute><uro:DataQualityAttribute><uro:lodType>3.1</uro:lodType></uro:DataQualityAttribute></uro:tranDataQualityAttribute>",
         traffic_area,
     ))
     .parse()
@@ -57,6 +59,10 @@ fn tran_reads_road_and_keeps_parent_attributes() {
     assert_eq!(
         roads[0].attribute.width_type(),
         Some(RoadWidthType::From6mTo15m)
+    );
+    assert_eq!(
+        roads[0].attribute.lod_types().collect::<Vec<_>>(),
+        [RoadLodType::Lod3_1]
     );
     // LOD3 の TrafficArea の面だけが使われる。
     assert_eq!(roads[0].surfaces.len(), 1);
