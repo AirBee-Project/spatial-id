@@ -1,5 +1,7 @@
+mod class;
 mod usage;
 
+pub use class::BldgClass;
 pub use usage::BldgUsage;
 
 use super::super::Element;
@@ -34,6 +36,16 @@ impl BldgAttribute {
     /// 都道府県コード（`uro:buildingIDAttribute/uro:BuildingIDAttribute/uro:prefecture`）。
     pub fn prefecture_code(&self) -> Option<&str> {
         self.id_attr("prefecture")
+    }
+
+    /// 建築物の形態による区分（`bldg:class`）。
+    ///
+    /// 要素がない場合や [`BldgClass`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    /// [`Some(BldgClass::Unknown)`](BldgClass::Unknown) は、データ側で `9999`（不明）が
+    /// 明示されている場合に返る。
+    pub fn class(&self) -> Option<BldgClass> {
+        self.text(&["class"]).and_then(|t| t.parse().ok())
     }
 
     /// 建築物の主な用途（`bldg:usage`）。

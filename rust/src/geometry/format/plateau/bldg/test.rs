@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
-use super::{BldgFile, BldgShape, BldgUsage};
+use super::{BldgClass, BldgFile, BldgShape, BldgUsage};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
 
 /// 緯度 `lat`、経度 139.0 付近の、底面が約 5 m 四方で高さ `h` の直方体の 6 面。
@@ -77,6 +77,7 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(file.buildings.len(), 1);
     let attribute = &file.buildings[0].attribute;
     assert_eq!(attribute.gml_id(), Some("b1"));
+    assert_eq!(attribute.class(), Some(BldgClass::OrdinaryBuilding));
     assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
     assert_eq!(attribute.measured_height(), Some(9.5));
     assert_eq!(attribute.building_id(), Some("13101-bldg-1"));
@@ -213,7 +214,7 @@ fn bldg_keeps_all_attributes_without_geometry() {
         ("3001", Some("x"))
     );
     // 同じローカル名の別の要素に、型付きのアクセサが上書きされない。
-    assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
+    assert_eq!(attribute.class(), Some(BldgClass::OrdinaryBuilding));
     assert!(element.get(&["largeCustomerFacilityAttribute"]).is_some());
     // 形状は木に入れない。
     assert!(element.get(&["lod0FootPrint"]).is_none());
