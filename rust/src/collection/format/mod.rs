@@ -22,7 +22,8 @@ pub(crate) use self::value::sealed;
 pub use self::value::{DiskValue, ValueType};
 #[cfg(any(feature = "disk", feature = "http"))]
 pub(crate) use self::{
-    leaves::Leaves, meta_page::MetaPage, node::EncodedValue, node::Node, node::ValueCodec,
+    leaves::Leaves, meta_page::MetaPage, meta_page::VariantsPage, node::EncodedValue, node::Node,
+    node::ValueCodec,
 };
 #[cfg(any(feature = "disk", feature = "http"))]
 pub(crate) use self::{node::NodeKind, node_page::NodePage, page::Page, page::PageId};

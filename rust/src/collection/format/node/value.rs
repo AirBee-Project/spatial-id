@@ -32,14 +32,14 @@ impl EncodedValue {
 
 /// 型の値とファイルに記録する [`EncodedValue`] との変換。
 ///
-/// 列挙型では、ファイルに記録したバリアントの名前の一覧で番号の意味が決まる。型のバリアントとは名前で対応させるので、
-/// 型のバリアントの並びはファイルと違ってよい。
+/// 列挙型では、ファイルを作ったときに記録したバリアントの名前の一覧で番号の意味が決まり、一覧はあとで変えない。
+/// 型のバリアントとは名前で対応させるので、型のバリアントの並びはファイルと違ってよく、ファイルにないバリアントがあってもよい。
 #[derive(Debug)]
 pub(crate) struct ValueCodec {
-    /// ファイルに記録する値の型。列挙型なら、型にあってファイルにないバリアントを末尾に足してある。
+    /// ファイルに記録された値の型。
     file_type: ValueType,
-    /// 列挙型の、型の番号からファイルの番号への表。表にない番号は書けない。
-    to_file: Box<[u8]>,
+    /// 列挙型の、型の番号からファイルの番号への表。ファイルにないバリアントは [`None`] で、書けない。
+    to_file: Box<[Option<u8>]>,
     /// [`to_file`](Self::to_file) の逆の表。
     to_type: Box<[u8]>,
 }
@@ -47,7 +47,7 @@ pub(crate) struct ValueCodec {
 impl ValueCodec {
     /// 値の型が `found` のファイルを、値の型 `expected` で読み書きする。`expected` が [`None`] なら、列挙型のファイルをその一覧のまま読み書きする。
     ///
-    /// 列挙型どうしなら、ファイルのバリアントがすべて `expected` にあれば読み書きできる。
+    /// 列挙型どうしなら、ファイルのバリアントがすべて `expected` にあれば読み書きできる。`expected` にだけあるバリアントは書けない。
     /// ほかの値の型は一致しなければならない。読み書きできなければ [`StorageError::ValueTypeMismatch`] を、
     /// `expected` をファイルに記録できなければ [`StorageError::Incompatible`] を返す。
     pub(crate) fn new(
@@ -85,34 +85,26 @@ impl ValueCodec {
         if !file.iter().all(|name| names.contains(name)) {
             return Err(mismatch(found));
         }
-        let merged: Vec<_> = file
-            .iter()
-            .chain(names.iter().filter(|name| !file.contains(name)))
-            .cloned()
-            .collect();
-        // merged は記録できる names の並べ替えなので、番号は u8 に収まる
+        // file と names はどちらも記録できる一覧なので、番号は u8 に収まる
         let position = |list: &[_], name| list.iter().position(|n| n == name).map(|i| i as u8);
-        let to_file = names
-            .iter()
-            .filter_map(|name| position(&merged, name))
-            .collect();
-        let to_type = merged
+        let to_file = names.iter().map(|name| position(file, name)).collect();
+        let to_type = file
             .iter()
             .filter_map(|name| position(names, name))
             .collect();
         Ok(ValueCodec {
-            file_type: ValueType::Enum(merged),
+            file_type: found,
             to_file,
             to_type,
         })
     }
 
-    /// ファイルに記録する値の型。
+    /// ファイルに記録された値の型。
     pub(crate) fn file_type(&self) -> &ValueType {
         &self.file_type
     }
 
-    /// ファイルに記録する列挙型のバリアントの名前を、ファイルの番号の順に並べたもの。列挙型でなければ空。
+    /// ファイルに記録された列挙型のバリアントの名前を、ファイルの番号の順に並べたもの。列挙型でなければ空。
     pub(crate) fn variants(&self) -> &[String] {
         match &self.file_type {
             ValueType::Enum(names) => names,
@@ -132,7 +124,9 @@ impl ValueCodec {
             &[index] => self
                 .to_file
                 .get(usize::from(index))
-                .map(|&index| EncodedValue::from_bytes(&[index]))
+                .copied()
+                .flatten()
+                .map(|index| EncodedValue::from_bytes(&[index]))
                 .ok_or(StorageError::Incompatible),
             _ => Err(StorageError::Incompatible),
         }
@@ -186,7 +180,7 @@ mod tests {
         );
     }
 
-    /// 並びが違う列挙型は名前で番号を読み替え、型にだけある名前はファイルの一覧の末尾に足す。
+    /// 並びが違う列挙型は名前で番号を読み替え、型にだけある名前は書かない。
     #[test]
     fn codec_maps_variants_by_name() {
         let codec = ValueCodec::new(
@@ -194,11 +188,13 @@ mod tests {
             Some(&enum_type(&["medium", "high", "low"])),
         )
         .unwrap();
-        assert_eq!(codec.file_type(), &enum_type(&["low", "high", "medium"]));
-        assert_eq!(codec.variants(), ["low", "high", "medium"]);
-        // 型の 0 番 medium はファイルの 2 番、ファイルの 0 番 low は型の 2 番
-        assert_eq!(codec.encode(&0u8).unwrap().as_bytes(), [2]);
+        assert_eq!(codec.file_type(), &enum_type(&["low", "high"]));
+        assert_eq!(codec.variants(), ["low", "high"]);
+        // 型の 1 番 high はファイルの 1 番、ファイルの 0 番 low は型の 2 番
+        assert_eq!(codec.encode(&1u8).unwrap().as_bytes(), [1]);
         assert_eq!(codec.decode::<u8>(&EncodedValue::from_bytes(&[0])), Ok(2));
+        // 型の 0 番 medium はファイルにない
+        assert_eq!(codec.encode(&0u8), Err(StorageError::Incompatible));
     }
 
     /// ファイルにあって型にない名前があるか、列挙型でない値の型が違えば開けない。

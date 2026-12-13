@@ -1,5 +1,6 @@
 use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueCodec, ValueType,
+    VariantsPage,
 };
 use crate::collection::time_reconstruct;
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
@@ -48,10 +49,7 @@ impl<V: DiskValue> RemoteTree<V> {
         let url = url.into_url().map_err(StorageError::from)?;
         let response = client
             .get(url.clone())
-            .header(
-                RANGE,
-                Self::range_header(0..MetaPage::PAGE_IDS.len() as u64),
-            )
+            .header(RANGE, Self::range_header(0..PageId::FIRST_NODE.0))
             .send()
             .await
             .map_err(StorageError::from)?;
@@ -63,14 +61,18 @@ impl<V: DiskValue> RemoteTree<V> {
             .filter(|etag| !etag.as_bytes().starts_with(b"W/"))
             .cloned();
         let body = response.bytes().await.map_err(StorageError::from)?;
-        let meta_pages: Vec<_> = body
+        let header: Vec<_> = body
             .chunks(Page::SIZE)
-            .take(MetaPage::PAGE_IDS.len())
+            .take(PageId::FIRST_NODE.0 as usize)
             .map(Page::from_bytes)
             .collect();
-        let meta = MetaPage::latest(&meta_pages)?.ok_or(StorageError::Corrupt)?;
+        let meta_pages = &header[..header.len().min(MetaPage::PAGE_IDS.len())];
+        let meta = MetaPage::latest(meta_pages)?.ok_or(StorageError::Corrupt)?;
+        let variants = header
+            .get(VariantsPage::PAGE_ID.0 as usize)
+            .ok_or(StorageError::Corrupt)?;
         let roots = meta.roots()?;
-        let codec = ValueCodec::new(meta.value_type()?, value_type)?;
+        let codec = ValueCodec::new(meta.value_type(variants)?, value_type)?;
         Ok(RemoteTree {
             client,
             url,

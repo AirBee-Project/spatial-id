@@ -24,6 +24,7 @@ use syn::{Data, DeriveInput, Error, Fields, Ident, LitStr, parse_macro_input};
 /// バリアントが 256 個を超えるとコンパイルエラーになる。同じ属性を2回書いてもコンパイルエラーになる。
 ///
 /// ファイルを開くときはバリアントを名前で対応させるので、ファイルを作ったあとにバリアントを並べ替えたり足したりしても開ける。
+/// ファイルの一覧は作ったときから変わらないので、足したバリアントの値はそのファイルに書けない。
 /// バリアントの名前を変えたり消したりすると、その名前を記録したファイルは開けなくなる。
 #[proc_macro_derive(DiskValue, attributes(disk_value))]
 pub fn derive_disk_value(input: TokenStream) -> TokenStream {
@@ -128,8 +129,8 @@ impl TryFrom<DeriveInput> for DiskEnum {
             }
             variants.push((variant.ident, name));
         }
-        // spatial-id がバリアントの名前を「長さ 1 バイト + UTF-8」で並べて記録する欄の長さ
-        const VARIANTS_LEN: usize = 4000;
+        // spatial-id がバリアントの名前を「長さ 1 バイト + UTF-8」で並べて記録する、VariantsPage の欄の長さ
+        const VARIANTS_LEN: usize = 4090;
         if variants
             .iter()
             .map(|(_, name)| 1 + name.len())
@@ -259,7 +260,7 @@ impl TryFrom<&LitStr> for RenameAll {
 /// }
 /// ```
 ///
-/// 名前の合計が記録できる長さを超える（1 + 254 バイトの名前 16 個で 4080 バイト）:
+/// 名前の合計が記録できる長さを超える（1 + 254 バイトの名前 17 個で 4335 バイト）:
 /// ```compile_fail
 /// #[derive(Clone, spatial_id::collection::DiskValue)]
 /// enum Risk {
@@ -295,10 +296,12 @@ impl TryFrom<&LitStr> for RenameAll {
 ///     V14,
 ///     #[disk_value(rename = "15aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
 ///     V15,
+///     #[disk_value(rename = "16aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+///     V16,
 /// }
 /// ```
 ///
-/// 15 個（3825 バイト）なら通る:
+/// 16 個（4080 バイト）なら通る:
 /// ```
 /// #[derive(Clone, spatial_id::collection::DiskValue)]
 /// enum Risk {
@@ -332,6 +335,8 @@ impl TryFrom<&LitStr> for RenameAll {
 ///     V13,
 ///     #[disk_value(rename = "14aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
 ///     V14,
+///     #[disk_value(rename = "15aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+///     V15,
 /// }
 /// ```
 #[cfg(doctest)]

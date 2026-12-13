@@ -119,13 +119,13 @@ enum ExtendedRisk {
 }
 
 /// 列挙型の値はバリアントの名前で読み書きするので、並びが違う型やバリアントを足した型でも開ける。
+/// ファイルの一覧は作ったときから変わらないので、足したバリアントは書けない。
 /// ファイルにあるバリアントを持たない型では開けない。
 #[compio::test]
 async fn enum_matches_variants_by_name() {
     let file = TempFile::new();
     let a = SingleId::new(12, 0, 10, 20).unwrap();
     let b = SingleId::new(12, 0, 11, 20).unwrap();
-    let c = SingleId::new(12, 0, 12, 20).unwrap();
     let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
     disk.insert(a, Risk::High).await.unwrap();
     disk.insert(b, Risk::Low).await.unwrap();
@@ -140,24 +140,31 @@ async fn enum_matches_variants_by_name() {
     disk.close().await.unwrap();
 
     let mut disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
-    disk.insert(c, ExtendedRisk::Medium).await.unwrap();
+    assert!(matches!(
+        disk.insert(a, ExtendedRisk::Medium).await,
+        Err(Error::Storage(StorageError::Incompatible))
+    ));
+    disk.insert(b, ExtendedRisk::High).await.unwrap();
     disk.commit().await.unwrap();
     disk.close().await.unwrap();
 
-    let disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
-    let mut expected = MemMap::<ExtendedRisk>::new();
-    expected.insert(a, ExtendedRisk::High);
-    expected.insert(b, ExtendedRisk::Low);
-    expected.insert(c, ExtendedRisk::Medium);
+    let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<Risk>::new();
+    expected.insert(a, Risk::High);
+    expected.insert(b, Risk::High);
     assert_eq!(entries(&disk), mem_entries(&expected));
     disk.close().await.unwrap();
 
+    let extended = TempFile::new();
+    let mut disk = DiskMap::<ExtendedRisk>::open(&extended.0).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
     assert!(matches!(
-        DiskMap::<Risk>::open(&file.0).await,
+        DiskMap::<Risk>::open(&extended.0).await,
         Err(Error::Storage(StorageError::ValueTypeMismatch {
             expected: ValueType::Enum(e),
             found: ValueType::Enum(f),
-        })) if e == ["low", "high"] && f == ["low", "high", "medium"]
+        })) if e == ["low", "high"] && f == ["medium", "high", "low"]
     ));
 }
 

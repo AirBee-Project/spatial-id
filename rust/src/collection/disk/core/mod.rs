@@ -6,7 +6,9 @@ mod overlay;
 pub use self::iter::Iter;
 use self::{edit::Op, overlay::Overlay};
 use crate::collection::disk::{IoStats, io::PagedFile};
-use crate::collection::format::{DiskValue, EncodedValue, Leaves, MetaPage, ValueCodec, ValueType};
+use crate::collection::format::{
+    DiskValue, EncodedValue, Leaves, MetaPage, ValueCodec, ValueType, VariantsPage,
+};
 use crate::collection::format::{Node, NodePage, Page, PageId};
 use crate::collection::{mem, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
@@ -52,26 +54,34 @@ impl<V: DiskValue> FlexTreeCore<V> {
         value_type: Option<ValueType>,
     ) -> Result<Self, Error> {
         let mut file = PagedFile::open(path).await?;
-        let meta_page_count = MetaPage::PAGE_IDS.len() as u64;
-        let meta_pages = file
-            .read_many(&MetaPage::PAGE_IDS[..file.len().min(meta_page_count) as usize])
-            .await?;
+        let header_len = PageId::FIRST_NODE.0;
+        let header: Vec<_> = (0..file.len().min(header_len)).map(PageId).collect();
+        let header = file.read_many(&header).await?;
 
         // このファイルが新規作成されたものなのか判定する
-        let is_new_file =
-            file.len() <= meta_page_count && meta_pages.iter().all(|page| page.is_zeroed());
+        let is_new_file = file.len() <= header_len && header.iter().all(|page| page.is_zeroed());
 
-        file.reserve(meta_page_count);
+        file.reserve(header_len);
 
-        let (generation, roots, codec) = match MetaPage::latest(&meta_pages)? {
-            Some(meta) => (
-                meta.generation(),
-                meta.roots()?,
-                ValueCodec::new(meta.value_type()?, value_type.as_ref())?,
-            ),
+        let meta_pages = &header[..header.len().min(MetaPage::PAGE_IDS.len())];
+        let (generation, roots, codec) = match MetaPage::latest(meta_pages)? {
+            Some(meta) => {
+                let variants = header
+                    .get(VariantsPage::PAGE_ID.0 as usize)
+                    .ok_or(StorageError::Corrupt)?;
+                (
+                    meta.generation(),
+                    meta.roots()?,
+                    ValueCodec::new(meta.value_type(variants)?, value_type.as_ref())?,
+                )
+            }
             None if is_new_file => {
                 let value_type = value_type.ok_or(StorageError::Corrupt)?;
-                let meta = MetaPage::new(0, [None, None], &value_type)?;
+                // メタページより先に永続化しておけば、作る途中で落ちても一覧のないメタページを読まない
+                file.write(VariantsPage::PAGE_ID, VariantsPage::encode(&value_type)?)
+                    .await?;
+                file.sync().await?;
+                let meta = MetaPage::new(0, [None, None], &value_type);
                 Self::write_meta_page(&file, &meta).await?;
                 (
                     0,
@@ -359,7 +369,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
 
     /// 世代 `generation` のメタページに今のルートを書き、永続化する。
     async fn write_meta(&mut self, generation: u64) -> Result<(), StorageError> {
-        let meta = MetaPage::new(generation, self.roots, self.codec.file_type())?;
+        let meta = MetaPage::new(generation, self.roots, self.codec.file_type());
         Self::write_meta_page(&self.file, &meta).await?;
         self.generation = generation;
         self.committed_roots = self.roots;

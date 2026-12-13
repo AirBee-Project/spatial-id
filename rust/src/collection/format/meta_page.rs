@@ -17,12 +17,8 @@ pub(crate) struct MetaPage {
     generation: U64<BigEndian>,
     /// [`FlexId::ROOTS`](crate::FlexId::ROOTS) の各領域のルートのページ番号。0 はメタページの位置でルートには使われないので、ルートがないことを表す。
     roots: [U64<BigEndian>; 2],
-    /// ファイルを作ったときの [`ValueType`] の番号。
+    /// ファイルを作ったときの [`ValueType`] の番号。列挙型のバリアントの名前は [`VariantsPage`] に置く。
     value_type: u8,
-    /// [`ValueType::Enum`] のバリアントの数。ほかの値の型では 0。
-    variant_count: U16<BigEndian>,
-    /// [`ValueType::Enum`] のバリアントの名前を、番号の順に「長さ 1 バイト + UTF-8」で並べる。残りは 0 で埋める。
-    variants: [u8; MetaPage::VARIANTS_LEN],
 }
 
 impl MetaPage {
@@ -34,39 +30,14 @@ impl MetaPage {
     /// 形式を変えたら上げる。違うバージョンのファイルは開かない。
     const VERSION: u16 = 2;
 
-    /// バリアントの名前を並べる欄のバイト長。
-    const VARIANTS_LEN: usize = 4000;
-
-    /// 値の型 `value_type` のバリアントが 256 個を超えるか、名前が重複するか欄に収まらなければ [`StorageError::Incompatible`] を返す。
-    pub(crate) fn new(
-        generation: u64,
-        roots: [Option<PageId>; 2],
-        value_type: &ValueType,
-    ) -> Result<Self, StorageError> {
-        if !value_type.is_recordable() {
-            return Err(StorageError::Incompatible);
-        }
-        let names: &[String] = match value_type {
-            ValueType::Enum(names) => names,
-            _ => &[],
-        };
-        let mut variants = [0; Self::VARIANTS_LEN];
-        let mut rest = &mut variants[..];
-        for name in names {
-            let (head, tail) = rest.split_at_mut(1 + name.len());
-            head[0] = name.len() as u8;
-            head[1..].copy_from_slice(name.as_bytes());
-            rest = tail;
-        }
-        Ok(MetaPage {
+    pub(crate) fn new(generation: u64, roots: [Option<PageId>; 2], value_type: &ValueType) -> Self {
+        MetaPage {
             magic: Self::MAGIC,
             version: U16::new(Self::VERSION),
             generation: U64::new(generation),
             roots: roots.map(|root| U64::new(root.map_or(0, |page_id| page_id.0))),
             value_type: value_type.code(),
-            variant_count: U16::new(names.len() as u16),
-            variants,
-        })
+        }
     }
 
     /// 読み出したメタページ `pages` のうち、チェックサムが合い世代が最も大きいもの。
@@ -90,20 +61,9 @@ impl MetaPage {
         Ok(Some(latest))
     }
 
-    /// ファイルを作ったときの値の型。
-    pub(crate) fn value_type(&self) -> Result<ValueType, StorageError> {
-        let count = usize::from(self.variant_count.get());
-        let mut rest = &self.variants[..];
-        let mut names = Vec::with_capacity(count);
-        for _ in 0..count {
-            let (&len, tail) = rest.split_first().ok_or(StorageError::Corrupt)?;
-            let (name, tail) = tail
-                .split_at_checked(usize::from(len))
-                .ok_or(StorageError::Corrupt)?;
-            let name = core::str::from_utf8(name).map_err(|_| StorageError::Corrupt)?;
-            names.push(name.into());
-            rest = tail;
-        }
+    /// ファイルを作ったときの値の型。列挙型のバリアントの名前は `variants` から読む。
+    pub(crate) fn value_type(&self, variants: &Page) -> Result<ValueType, StorageError> {
+        let names = variants.try_head_as::<VariantsPage>()?.names()?;
         ValueType::from_code(self.value_type, names)
             .filter(ValueType::is_recordable)
             .ok_or(StorageError::Corrupt)
@@ -119,7 +79,7 @@ impl MetaPage {
         (page_id, Page::of(self))
     }
 
-    /// 各領域のルートのページ。ルートがなければ [`None`]。メタページを指していれば [`StorageError::Corrupt`] を返す。
+    /// 各領域のルートのページ。ルートがなければ [`None`]。Node を置けないページを指していれば [`StorageError::Corrupt`] を返す。
     pub(crate) fn roots(&self) -> Result<[Option<PageId>; 2], StorageError> {
         let [upper, lower] = self.roots.map(|root| match PageId(root.get()) {
             PageId(0) => Ok(None),
@@ -129,10 +89,72 @@ impl MetaPage {
     }
 }
 
+/// ファイルを作るときに 1 回だけ書く、列挙型のバリアントの名前の一覧。メタページの直後に置く。
+///
+/// バリアントはファイルを作ったあとに変えないので、コミットのたびに書くメタページとは分け、1 つだけ持つ。
+/// 列挙型でない値の型でも、空の一覧として書く。
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
+#[repr(C)]
+pub(crate) struct VariantsPage {
+    /// バリアントの数。
+    count: U16<BigEndian>,
+    /// バリアントの名前を、番号の順に「長さ 1 バイト + UTF-8」で並べる。残りは 0 で埋める。
+    names: [u8; VariantsPage::NAMES_LEN],
+}
+
+impl VariantsPage {
+    pub(crate) const PAGE_ID: PageId = PageId(2);
+
+    /// バリアントの名前を並べる欄のバイト長。
+    const NAMES_LEN: usize = Page::CAPACITY - size_of::<U16<BigEndian>>();
+
+    /// 値の型 `value_type` のバリアントの一覧を書いたページ。記録できなければ [`StorageError::Incompatible`] を返す。
+    pub(crate) fn encode(value_type: &ValueType) -> Result<Box<Page>, StorageError> {
+        if !value_type.is_recordable() {
+            return Err(StorageError::Incompatible);
+        }
+        let names: &[String] = match value_type {
+            ValueType::Enum(names) => names,
+            _ => &[],
+        };
+        let mut page = VariantsPage {
+            count: U16::new(names.len() as u16),
+            names: [0; Self::NAMES_LEN],
+        };
+        let mut rest = &mut page.names[..];
+        for name in names {
+            let (head, tail) = rest.split_at_mut(1 + name.len());
+            head[0] = name.len() as u8;
+            head[1..].copy_from_slice(name.as_bytes());
+            rest = tail;
+        }
+        Ok(Page::of(&page))
+    }
+
+    fn names(&self) -> Result<Vec<String>, StorageError> {
+        let count = usize::from(self.count.get());
+        let mut rest = &self.names[..];
+        let mut names = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (&len, tail) = rest.split_first().ok_or(StorageError::Corrupt)?;
+            let (name, tail) = tail
+                .split_at_checked(usize::from(len))
+                .ok_or(StorageError::Corrupt)?;
+            let name = core::str::from_utf8(name).map_err(|_| StorageError::Corrupt)?;
+            names.push(name.into());
+            rest = tail;
+        }
+        Ok(names)
+    }
+}
+
 impl PageId {
-    /// Node を置けるページなら自身を返す。メタページなら [`StorageError::Corrupt`] を返す。
+    /// Node を置く最初のページ。前のページはメタページと [`VariantsPage`]。
+    pub(crate) const FIRST_NODE: PageId = PageId(3);
+
+    /// Node を置けるページなら自身を返す。メタページか [`VariantsPage`] なら [`StorageError::Corrupt`] を返す。
     pub(crate) fn node_page(self) -> Result<Self, StorageError> {
-        if MetaPage::PAGE_IDS.contains(&self) {
+        if self.0 < Self::FIRST_NODE.0 {
             Err(StorageError::Corrupt)
         } else {
             Ok(self)
@@ -141,8 +163,8 @@ impl PageId {
 }
 
 impl ValueType {
-    /// メタページに記録できるか。列挙型なら、バリアントが 256 個以下で、名前が重複せず、
-    /// どの名前も 255 バイト以下で、名前を並べた欄が [`MetaPage::VARIANTS_LEN`] に収まる。
+    /// ファイルに記録できるか。列挙型なら、バリアントが 256 個以下で、名前が重複せず、
+    /// どの名前も 255 バイト以下で、名前を並べた欄が [`VariantsPage::NAMES_LEN`] に収まる。
     pub(crate) fn is_recordable(&self) -> bool {
         let ValueType::Enum(names) = self else {
             return true;
@@ -155,7 +177,7 @@ impl ValueType {
         names.len() <= 1 << u8::BITS
             && !duplicated
             && names.iter().all(|name| name.len() <= usize::from(u8::MAX))
-            && names.iter().map(|name| 1 + name.len()).sum::<usize>() <= MetaPage::VARIANTS_LEN
+            && names.iter().map(|name| 1 + name.len()).sum::<usize>() <= VariantsPage::NAMES_LEN
     }
 
     /// メタページに書く番号。
@@ -214,21 +236,34 @@ mod tests {
         assert!(!names(257, 3).is_recordable());
         assert!(names(1, 255).is_recordable());
         assert!(!names(1, 256).is_recordable());
-        // 1 + 15 バイトの名前 250 個でちょうど欄の長さ
-        assert!(names(250, 15).is_recordable());
-        assert!(!names(251, 15).is_recordable());
+        // 欄は 4090 バイト。1 + 15 バイトの名前 255 個は 4080 バイトで収まり、256 個は 4096 バイトで収まらない
+        assert!(names(255, 15).is_recordable());
+        assert!(!names(256, 15).is_recordable());
         assert!(!ValueType::Enum(vec!["a".to_string(), "a".to_string()]).is_recordable());
     }
 
-    /// 書いた値の型を読み出せ、記録できない値の型では書かない。
+    /// 書いた値の型をメタページと VariantsPage から読み出せ、記録できない値の型では書かない。
     #[test]
     fn value_type_roundtrip() {
-        let value_type = ValueType::Enum(vec!["low".to_string(), "high".to_string()]);
-        let meta = MetaPage::new(0, [None, None], &value_type).unwrap();
-        assert_eq!(meta.value_type(), Ok(value_type));
+        for value_type in [
+            ValueType::Uint8,
+            ValueType::Enum(vec!["low".to_string(), "high".to_string()]),
+        ] {
+            let meta = MetaPage::new(0, [None, None], &value_type);
+            let variants = VariantsPage::encode(&value_type).unwrap();
+            assert_eq!(meta.value_type(&variants), Ok(value_type));
+        }
         assert_eq!(
-            MetaPage::new(0, [None, None], &ValueType::Enum(vec!["a".to_string(); 2])).err(),
+            VariantsPage::encode(&ValueType::Enum(vec!["a".to_string(); 2])).err(),
             Some(StorageError::Incompatible)
         );
+    }
+
+    /// 列挙型でない値の型のメタページに、バリアントのある一覧が付いていれば壊れている。
+    #[test]
+    fn value_type_rejects_variants_of_other_type() {
+        let meta = MetaPage::new(0, [None, None], &ValueType::Uint8);
+        let variants = VariantsPage::encode(&ValueType::Enum(vec!["low".to_string()])).unwrap();
+        assert_eq!(meta.value_type(&variants), Err(StorageError::Corrupt));
     }
 }
