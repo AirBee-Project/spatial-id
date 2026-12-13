@@ -33,12 +33,12 @@ impl Shift {
     fn shift(&self, id: &FlexId) -> Result<impl Iterator<Item = FlexId> + use<>, Error> {
         let (z, x, y) = (self.z.get(), self.x, self.y);
         // 移せるかは各次元の成分だけで決まるので、元の `id` で確かめておけば、割れた片では失敗しない
-        id.shift_x(z, x).map(drop)?;
-        id.shift_y(z, y).map(drop)?;
+        id.shift_x_at_zoom(z, x).map(drop)?;
+        id.shift_y_at_zoom(z, y).map(drop)?;
         Ok(id
-            .shift_f(z, self.f)?
-            .flat_map(move |id| id.shift_x(z, x).into_iter().flatten())
-            .flat_map(move |id| id.shift_y(z, y).into_iter().flatten()))
+            .shift_f_at_zoom(z, self.f)?
+            .flat_map(move |id| id.shift_x_at_zoom(z, x).into_iter().flatten())
+            .flat_map(move |id| id.shift_y_at_zoom(z, y).into_iter().flatten()))
     }
 }
 

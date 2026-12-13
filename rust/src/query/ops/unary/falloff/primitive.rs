@@ -47,9 +47,9 @@ impl FlexId {
             moved.clear();
             // 軸の端を越える距離は移せないので、その距離の寄与は捨てる
             match axis {
-                FalloffAxis::F => moved.extend(self.shift_f(z, d).into_iter().flatten()),
-                FalloffAxis::X => moved.extend(self.shift_x(z, d).into_iter().flatten()),
-                FalloffAxis::Y => moved.extend(self.shift_y(z, d).into_iter().flatten()),
+                FalloffAxis::F => moved.extend(self.shift_f_at_zoom(z, d).into_iter().flatten()),
+                FalloffAxis::X => moved.extend(self.shift_x_at_zoom(z, d).into_iter().flatten()),
+                FalloffAxis::Y => moved.extend(self.shift_y_at_zoom(z, d).into_iter().flatten()),
             }
             if !moved.is_empty() {
                 emit(moved, attenuator.attenuate(value, d.unsigned_abs()));

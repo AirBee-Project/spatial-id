@@ -692,15 +692,15 @@ impl SingleId {
         OFFSETS.into_iter().filter_map(move |(df, dx, dy)| {
             let mut neighbor = *self;
 
-            if df != 0 && neighbor.move_f(df).is_err() {
+            if df != 0 && neighbor.shift_f(df).is_err() {
                 return None;
             }
 
             if dx != 0 {
-                neighbor.move_x(dx);
+                neighbor.shift_x(dx);
             }
 
-            if dy != 0 && neighbor.move_y(dy).is_err() {
+            if dy != 0 && neighbor.shift_y(dy).is_err() {
                 return None;
             }
 
@@ -744,15 +744,15 @@ impl SingleId {
         OFFSETS.into_iter().filter_map(move |(df, dx, dy)| {
             let mut neighbor = *self;
 
-            if df != 0 && neighbor.move_f(df).is_err() {
+            if df != 0 && neighbor.shift_f(df).is_err() {
                 return None;
             }
 
             if dx != 0 {
-                neighbor.move_x(dx);
+                neighbor.shift_x(dx);
             }
 
-            if dy != 0 && neighbor.move_y(dy).is_err() {
+            if dy != 0 && neighbor.shift_y(dy).is_err() {
                 return None;
             }
 
@@ -789,13 +789,13 @@ impl SingleId {
         OFFSETS.into_iter().filter_map(move |(df, dx, dy)| {
             let mut neighbor = *self;
 
-            if neighbor.move_f(df).is_err() {
+            if neighbor.shift_f(df).is_err() {
                 return None;
             }
 
-            neighbor.move_x(dx);
+            neighbor.shift_x(dx);
 
-            if neighbor.move_y(dy).is_err() {
+            if neighbor.shift_y(dy).is_err() {
                 return None;
             }
 
@@ -827,15 +827,15 @@ impl SingleId {
 
                     let mut neighbor = *self;
 
-                    if df != 0 && neighbor.move_f(df).is_err() {
+                    if df != 0 && neighbor.shift_f(df).is_err() {
                         return None;
                     }
 
                     if dx != 0 {
-                        neighbor.move_x(dx);
+                        neighbor.shift_x(dx);
                     }
 
-                    if dy != 0 && neighbor.move_y(dy).is_err() {
+                    if dy != 0 && neighbor.shift_y(dy).is_err() {
                         return None;
                     }
 

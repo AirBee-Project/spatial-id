@@ -131,15 +131,15 @@ impl<V> FlexTreeCore<V> {
         let mut shifted: Vec<RangeId> = Vec::with_capacity(6);
         for delta in [-1, 1] {
             let mut f = target;
-            if f.move_f(delta).is_ok() {
+            if f.shift_f(delta).is_ok() {
                 shifted.push(f.into());
             }
             let mut y = target;
-            if y.move_y(delta).is_ok() {
+            if y.shift_y(delta).is_ok() {
                 shifted.push(y.into());
             }
             let mut x = target;
-            x.move_x(delta);
+            x.shift_x(delta);
             shifted.push(x.into());
         }
 
