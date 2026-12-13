@@ -30,7 +30,7 @@ pub(super) mod test;
 use alloc::vec::Vec;
 use core::str::FromStr;
 
-pub use attribute::{TranAttribute, TranClass};
+pub use attribute::{TranAttribute, TranClass, TranFunction};
 
 use super::Feature;
 use super::geometry::{LodSurfaces, Surfaces};

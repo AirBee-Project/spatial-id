@@ -7,7 +7,7 @@ use std::path::Path;
 use insta::glob;
 
 use super::super::test::{counts_snapshot, ids_snapshot};
-use super::{TranAttribute as Attribute, TranClass, TranFile};
+use super::{TranAttribute as Attribute, TranClass, TranFile, TranFunction};
 use crate::CoverSingleIds;
 
 const Z: u8 = 24;
@@ -18,12 +18,14 @@ const Z: u8 = 24;
 struct TranAttribute<'a> {
     gml_id: Option<&'a str>,
     class: Option<TranClass>,
+    function: Option<TranFunction>,
 }
 
 fn typed(a: &Attribute) -> TranAttribute<'_> {
     TranAttribute {
         gml_id: a.gml_id(),
         class: a.class(),
+        function: a.function(),
     }
 }
 
