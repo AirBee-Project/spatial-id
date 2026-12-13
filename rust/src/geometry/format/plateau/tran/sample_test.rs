@@ -7,27 +7,23 @@ use std::path::Path;
 use insta::glob;
 
 use super::super::test::{counts_snapshot, ids_snapshot};
-use super::{TranAttribute as Attribute, TranClass, TranFile, TranFunction, TranUsage};
+use super::{TranAttribute as Attribute, TranClass, TranFile};
 use crate::CoverSingleIds;
 
 const Z: u8 = 24;
 
-/// 型付きのフィールドだけ。スナップショットを [`Attribute`] の `Debug` と同じ形にするため、同じ名前にする。
+/// 型付きアクセサの値をまとめたスナップショット用の構造体。
 #[derive(Debug)]
 #[allow(dead_code)]
 struct TranAttribute<'a> {
-    gml_id: &'a str,
-    class: &'a Option<TranClass>,
-    function: &'a Option<TranFunction>,
-    usage: &'a Option<TranUsage>,
+    gml_id: Option<&'a str>,
+    class: Option<TranClass>,
 }
 
 fn typed(a: &Attribute) -> TranAttribute<'_> {
     TranAttribute {
-        gml_id: &a.gml_id,
-        class: &a.class,
-        function: &a.function,
-        usage: &a.usage,
+        gml_id: a.gml_id(),
+        class: a.class(),
     }
 }
 

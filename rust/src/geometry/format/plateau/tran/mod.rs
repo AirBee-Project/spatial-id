@@ -9,30 +9,31 @@
 //! # 動作例
 //! ```no_run
 //! use spatial_id::geometry::CoverSingleIds;
-//! use spatial_id::geometry::format::plateau::tran::{TranFile, TranFunction};
+//! use spatial_id::geometry::format::plateau::tran::{TranClass, TranFile};
 //! use std::{fs::File, io::BufReader};
 //!
 //! let file = File::open("53394598_tran_6697_op.gml").unwrap();
 //! let tran = TranFile::from_reader(BufReader::new(file)).unwrap();
 //!
-//! // 歩道かどうかを値として付ける。
-//! let sidewalks = tran
-//!     .cover_map_with(24, |attribute| attribute.function == Some(TranFunction::Sidewalk))
+//! // 道路かどうかを値として付ける。
+//! let roads = tran
+//!     .cover_map_with(24, |attribute| attribute.class() == Some(TranClass::Road))
 //!     .unwrap();
 //! ```
 
+mod attribute;
 #[cfg(all(test, feature = "std"))]
 mod sample_test;
 #[cfg(test)]
 pub(super) mod test;
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::str::FromStr;
 
+pub use attribute::{TranAttribute, TranClass};
+
+use super::Feature;
 use super::geometry::{LodSurfaces, Surfaces};
-use super::parser::Attribute;
-use super::{Element, Feature};
 use crate::geometry::format::HoledPolygon;
 use crate::{CoverSingleIds, Error, SingleId, SpatialIdMap};
 
@@ -78,110 +79,6 @@ impl FromStr for TranFile {
 pub struct Transportation {
     pub attribute: TranAttribute,
     pub surfaces: Vec<HoledPolygon>,
-}
-
-/// PLATEAU の交通の属性。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize)]
-pub struct TranAttribute {
-    pub gml_id: String,
-    pub class: Option<TranClass>,
-    pub function: Option<TranFunction>,
-    pub usage: Option<TranUsage>,
-    /// 地物の要素の木。上のフィールドに読まない属性や、`TrafficArea` などの子地物の属性も含む。
-    pub element: Element,
-}
-
-/// 道路の区分（`tran:class`）。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
-pub enum TranClass {
-    /// 一般国道
-    NationalRoad,
-    /// 都道府県道
-    PrefecturalRoad,
-    /// 市町村道
-    MunicipalRoad,
-    /// 高速自動車国道等
-    Expressway,
-    Other(String),
-}
-
-/// 道路の機能（`tran:function`）。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
-pub enum TranFunction {
-    /// 車道
-    Carriageway,
-    /// 歩道
-    Sidewalk,
-    /// 自転車道
-    BicycleLane,
-    /// 交差点
-    Intersection,
-    Other(String),
-}
-
-/// 道路の用途（`tran:usage`）。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
-pub enum TranUsage {
-    /// 自動車交通
-    Car,
-    /// 歩行者交通
-    Pedestrian,
-    /// 自転車交通
-    Bicycle,
-    Other(String),
-}
-
-impl TranClass {
-    fn from_text(value: &str) -> Self {
-        match value {
-            "一般国道" => Self::NationalRoad,
-            "都道府県道" => Self::PrefecturalRoad,
-            "市町村道" => Self::MunicipalRoad,
-            "高速自動車国道等" => Self::Expressway,
-            _ => Self::Other(value.into()),
-        }
-    }
-}
-
-impl TranFunction {
-    fn from_text(value: &str) -> Self {
-        match value {
-            "車道" => Self::Carriageway,
-            "歩道" => Self::Sidewalk,
-            "自転車道" => Self::BicycleLane,
-            "交差点" => Self::Intersection,
-            _ => Self::Other(value.into()),
-        }
-    }
-}
-
-impl TranUsage {
-    fn from_text(value: &str) -> Self {
-        match value {
-            "自動車交通" => Self::Car,
-            "歩行者交通" => Self::Pedestrian,
-            "自転車交通" => Self::Bicycle,
-            _ => Self::Other(value.into()),
-        }
-    }
-}
-
-impl Attribute for TranAttribute {
-    const FEATURES: &'static [&'static str] = &["Road", "Railway", "Square", "Track"];
-}
-
-impl From<Element> for TranAttribute {
-    /// 子地物（`TrafficArea` など）の属性に引きずられないよう、地物の直下の要素だけから読む。
-    fn from(element: Element) -> Self {
-        let text = |name| element.get(&[name]).map(|e| e.text.as_str());
-        Self {
-            gml_id: element.attribute("id").unwrap_or_default().into(),
-            class: text("class").map(TranClass::from_text),
-            function: text("function").map(TranFunction::from_text),
-            usage: text("usage").map(TranUsage::from_text),
-            element,
-        }
-    }
 }
 
 impl Feature for Transportation {
