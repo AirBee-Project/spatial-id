@@ -77,27 +77,6 @@ where
         self.inner.merge_with(&other.inner, resolve);
     }
 
-    /// 和を作る。両方に値がある場所は `self` の値を使う。
-    pub fn union(&self, other: &Self) -> Self {
-        Self {
-            inner: self.inner.union(&other.inner),
-        }
-    }
-
-    /// `other` にも値がある場所だけ、`self` の値を残したテーブルを作る。
-    pub fn intersection<W: PartialEq>(&self, other: &SpatialIdMap<W>) -> Self {
-        Self {
-            inner: self.inner.intersection(&other.inner),
-        }
-    }
-
-    /// `other` に値がある場所を `self` から取り除いたテーブルを作る。
-    pub fn difference<W: PartialEq>(&self, other: &SpatialIdMap<W>) -> Self {
-        Self {
-            inner: self.inner.difference(&other.inner),
-        }
-    }
-
     /// 指定した空間と重なる領域を、指定した空間との共通部分に切り取って値への参照とともに返す。
     pub fn get<'a, T: SpatialId + 'a>(
         &'a self,

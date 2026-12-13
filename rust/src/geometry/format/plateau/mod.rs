@@ -94,7 +94,10 @@ trait Feature: Sized + Send + Sync {
                     }
                     Ok(map)
                 })
-                .try_reduce(SpatialIdMap::new, |a, b| Ok(b.union(&a)))
+                .try_reduce(SpatialIdMap::new, |mut a, b| {
+                    a.merge_with(&b, |_, rhs| rhs.clone());
+                    Ok(a)
+                })
         }
 
         #[cfg(not(feature = "rayon"))]

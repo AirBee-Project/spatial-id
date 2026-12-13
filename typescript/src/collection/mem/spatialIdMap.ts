@@ -149,23 +149,6 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
     );
   }
 
-  /** 和を新しく作る。両方に値がある場所は、このマップの値を使う。 */
-  public union<W extends SpatialIdValue>(
-    other: SpatialIdMap<W>,
-  ): SpatialIdMap<V | W> {
-    return SpatialIdMap.wrap(this.owner.raw.union(other.owner.raw));
-  }
-
-  /** `other` にも値がある場所だけを残し、このマップの値を使ったマップを新しく作る。 */
-  public intersection(other: SpatialIdMap<SpatialIdValue>): SpatialIdMap<V> {
-    return SpatialIdMap.wrap(this.owner.raw.intersection(other.owner.raw));
-  }
-
-  /** `other` に値がある場所を取り除いたマップを新しく作る。 */
-  public difference(other: SpatialIdMap<SpatialIdValue>): SpatialIdMap<V> {
-    return SpatialIdMap.wrap(this.owner.raw.difference(other.owner.raw));
-  }
-
   /**
    * `for...of` で取り出せる組の数。
    *
