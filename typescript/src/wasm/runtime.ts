@@ -40,9 +40,6 @@ export interface RawMap {
     allowedIntervals?: Float64Array,
   ): [Float64Array, unknown[]];
   flatSingleIds(allowedIntervals?: Float64Array): [Float64Array, unknown[]];
-  union(other: RawMap): RawMap;
-  intersection(other: RawMap): RawMap;
-  difference(other: RawMap): RawMap;
   count(): number;
   isEmpty(): boolean;
   clear(): void;

@@ -131,29 +131,6 @@ describe("SpatialIdMap の FlexId で返すメソッド", () => {
   });
 });
 
-describe("SpatialIdMap の演算", () => {
-  const lhs = new SpatialIdMap([[first, 1]]);
-  const rhs = new SpatialIdMap([
-    [first, "x"],
-    [second, "y"],
-  ]);
-
-  it("和は、両方に値がある場所でこのマップの値を使う", () => {
-    expect(singles(lhs.union(rhs))).toEqual([
-      ["4/3/2/1", 1],
-      ["4/3/2/2", "y"],
-    ]);
-  });
-
-  it("積は、両方に値がある場所だけをこのマップの値で残す", () => {
-    expect(singles(rhs.intersection(lhs))).toEqual([["4/3/2/1", "x"]]);
-  });
-
-  it("差は、相手に値がある場所を取り除く", () => {
-    expect(singles(rhs.difference(lhs))).toEqual([["4/3/2/2", "y"]]);
-  });
-});
-
 describe("SpatialIdMap の解放", () => {
   it("2回解放してもよい", () => {
     const map = new SpatialIdMap();
@@ -168,21 +145,6 @@ describe("SpatialIdMap の解放", () => {
       outer = map;
     }
     expect(() => outer.count()).toThrow();
-  });
-
-  it("解放したマップを演算に渡すと例外を投げ、呼び出し元はそのまま使える", () => {
-    const map = new SpatialIdMap<string>([[SingleId.create(4, 3, 2, 1), "x"]]);
-    const freed = new SpatialIdMap();
-    freed[Symbol.dispose]();
-    expect(() => map.union(freed)).toThrow();
-    expect(() => map.intersection(freed)).toThrow();
-    expect(() => map.difference(freed)).toThrow();
-    map.insert(SingleId.create(4, 3, 2, 2), "y");
-    expect(singles(map)).toEqual([
-      ["4/3/2/1", "x"],
-      ["4/3/2/2", "y"],
-    ]);
-    expect(() => map[Symbol.dispose]()).not.toThrow();
   });
 });
 

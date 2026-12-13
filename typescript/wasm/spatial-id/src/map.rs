@@ -97,18 +97,6 @@ impl SpatialIdMap {
         ))
     }
 
-    pub fn union(&self, other: &SpatialIdMap) -> SpatialIdMap {
-        Self(self.0.union(&other.0))
-    }
-
-    pub fn intersection(&self, other: &SpatialIdMap) -> SpatialIdMap {
-        Self(self.0.intersection(&other.0))
-    }
-
-    pub fn difference(&self, other: &SpatialIdMap) -> SpatialIdMap {
-        Self(self.0.difference(&other.0))
-    }
-
     pub fn count(&self) -> usize {
         self.0.count()
     }

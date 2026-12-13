@@ -22,9 +22,6 @@
 | 面で接する要素を取得する | `spatial_face_neighbors(target)` | — | — | `spatialFaceNeighbors(id)` | — |
 | 時間方向に同値の要素を結合して読み出す | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructedTimeRanges(allowed)` | `reconstructedTimeRanges(allowed)` |
 | 全要素を `SingleId` に展開して読み出す | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flatSingleIds(allowed)` | `flatSingleIds(allowed)` |
-| 和集合を作る | `union(other)` | — | — | `union(other)` | — |
-| 積集合を作る | `intersection(other)` | — | — | `intersection(other)` | — |
-| 差集合を作る | `difference(other)` | — | — | `difference(other)` | — |
 | 全要素を走査する | `iter()`, `IntoIterator` | `iter()`, `IntoIterator` | — | `iter()`, `[Symbol.iterator]()` | — |
 | 要素数を返す | `count()` | `count()` | `count()` | `count()` | `count()` |
 | 空かどうかを判定する | `is_empty()` | `is_empty()` | `is_empty()` | `isEmpty()` | `isEmpty()` |
