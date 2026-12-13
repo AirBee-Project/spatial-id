@@ -6,7 +6,7 @@ use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
 use super::{
     AreaClassificationType, BldgClass, BldgFile, BldgShape, BldgUsage, BuildingStructureType,
-    FireproofStructureType, Lod1HeightType, RoofType, UrbanPlanType,
+    FireproofStructureType, LandUseType, Lod1HeightType, RoofType, UrbanPlanType,
 };
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
 
@@ -70,6 +70,7 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
                 <uro:fireproofStructureType codeSpace="x">1001</uro:fireproofStructureType>
                 <uro:urbanPlanType codeSpace="x">21</uro:urbanPlanType>
                 <uro:areaClassificationType codeSpace="x">22</uro:areaClassificationType>
+                <uro:landUseType codeSpace="x">211</uro:landUseType>
             </uro:BuildingDetailAttribute></uro:buildingDetailAttribute>
             <uro:bldgDataQualityAttribute><uro:DataQualityAttribute>
                 <uro:lod1HeightType codeSpace="x">2</uro:lod1HeightType>
@@ -105,6 +106,10 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(
         attribute.area_classification_type(),
         Some(AreaClassificationType::UrbanizationPromotionArea)
+    );
+    assert_eq!(
+        attribute.land_use_type(),
+        Some(LandUseType::ResidentialLand)
     );
     assert_eq!(attribute.measured_height(), Some(9.5));
     assert_eq!(attribute.building_id(), Some("13101-bldg-1"));

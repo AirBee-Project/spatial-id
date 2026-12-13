@@ -1,6 +1,7 @@
 mod area_classification_type;
 mod class;
 mod fireproof_structure_type;
+mod land_use_type;
 mod lod1_height_type;
 mod roof_type;
 mod structure_type;
@@ -10,6 +11,7 @@ mod usage;
 pub use area_classification_type::AreaClassificationType;
 pub use class::BldgClass;
 pub use fireproof_structure_type::FireproofStructureType;
+pub use land_use_type::LandUseType;
 pub use lod1_height_type::Lod1HeightType;
 pub use roof_type::RoofType;
 pub use structure_type::BuildingStructureType;
@@ -118,6 +120,16 @@ impl BldgAttribute {
     pub fn area_classification_type(&self) -> Option<AreaClassificationType> {
         self.detail_attr("areaClassificationType")
             .and_then(|t| t.parse().ok())
+    }
+
+    /// 土地利用区分（`uro:buildingDetailAttribute/uro:BuildingDetailAttribute/uro:landUseType`）。
+    ///
+    /// 要素がない場合や [`LandUseType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    /// [`Some(LandUseType::Unknown)`](LandUseType::Unknown) は、データ側で `231`（不明）が
+    /// 明示されている場合に返る。
+    pub fn land_use_type(&self) -> Option<LandUseType> {
+        self.detail_attr("landUseType").and_then(|t| t.parse().ok())
     }
 
     /// 計測高さ（`bldg:measuredHeight`、単位: m）。
