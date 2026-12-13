@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::collection::DiskValue;
 use core::str::FromStr;
 
 /// 建築物モデルの LOD 詳細区分（`uro:lodType`）。
@@ -8,7 +9,7 @@ use core::str::FromStr;
 /// 国土交通省「3D都市モデル標準製品仕様書」のコードリスト
 /// [`Building_lodType.xml`](https://www.mlit.go.jp/plateaudocument/toc4/toc4_02/toc4_02_04/toc4_02_04_02/Building_lodType_xml/)
 /// に基づく。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, DiskValue)]
 pub enum LodType {
     /// `2.0`: LOD2.0
     Lod2_0,

@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::collection::DiskValue;
 use core::str::FromStr;
 
 /// LOD1 の高さの取得方法（`uro:lod1HeightType`）。
@@ -8,7 +9,7 @@ use core::str::FromStr;
 /// 国土交通省「3D都市モデル標準製品仕様書」のコードリスト
 /// [`DataQualityAttribute_lod1HeightType.xml`](https://www.mlit.go.jp/plateaudocument/toc4/toc4_02/toc4_02_04/toc4_02_04_02/DataQualityAttribute_lod1HeightType_xml_bldg/)
 /// に基づく。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, DiskValue)]
 pub enum Lod1HeightType {
     /// `0`: 取得不可のため一律値（3m）
     DefaultValue,

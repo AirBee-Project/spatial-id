@@ -51,8 +51,7 @@ pub mod __private {
     pub use alloc::{string::String, vec};
 }
 
-// derive マクロが生成する ::spatial_id のパスを、このクレートのテストでも解決させる
-#[cfg(test)]
+// derive マクロが生成する ::spatial_id のパスを、このクレートの内部でも解決させる
 extern crate self as spatial_id;
 
 pub use error::Error;
