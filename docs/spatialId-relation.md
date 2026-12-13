@@ -61,3 +61,11 @@ FlexId -->|"F×X×Y"| SingleId
 
 - `SingleId::single_ids`
 - `FlexId::flex_ids`
+
+## TypeScript
+
+`SpatialIdBase` および各クラス（`SingleId`・`RangeId`・`FlexId`）で同じ変換を提供する。
+
+- 1:1 変換: `toRangeId()`
+- 条件付き 1:1 変換: `toSingleId()` / `toFlexId()`（複数への分解が必要な場合は `SpatialIdError`（`kind: "NotSingle"`）を投げる）
+- 1:多 変換: `singleIds()` / `flexIds()`（`[Symbol.iterator]()` は `flexIds()` の別名）

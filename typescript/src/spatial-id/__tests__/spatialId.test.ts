@@ -304,3 +304,60 @@ describe("spatialVertices", () => {
     }
   });
 });
+
+describe("toSingleId / toFlexId（条件付き 1:1 変換）", () => {
+  it("SingleId: toSingleId は自身、toFlexId は時間が単一区間なら成功し複数区間なら失敗する", () => {
+    const noTime = SingleId.create(5, 3, 2, 10);
+    expect(noTime.toSingleId().equals(noTime)).toBe(true);
+    expect(noTime.toFlexId().equals(FlexId.create(5, 3, 5, 2, 5, 10))).toBe(
+      true,
+    );
+
+    const pow2Time = noTime.timeWith(Interval.create(1024), 3);
+    expect(pow2Time.toFlexId().secondsRange()).toEqual(pow2Time.secondsRange());
+
+    const hourTime = noTime.timeWith(Interval.HOUR, 0);
+    expect(() => hourTime.toFlexId()).toThrow(
+      "cannot be represented as a single FlexId",
+    );
+  });
+
+  it("RangeId: toSingleId は幅 1 のみ成功、toFlexId は 4 軸とも 2 の冪乗単一区間のみ成功", () => {
+    const single = SingleId.create(5, 3, 2, 10).timeWith(Interval.HOUR, 4);
+    expect(single.toRangeId().toSingleId().equals(single)).toBe(true);
+
+    const multiSpatial = RangeId.create(5, [3, 4], 2, 10);
+    expect(() => multiSpatial.toSingleId()).toThrow(
+      "cannot be represented as a single SingleId",
+    );
+
+    const multiTime = RangeId.create(5, 3, 2, 10).timeWith(
+      Interval.HOUR,
+      [0, 1],
+    );
+    expect(() => multiTime.toSingleId()).toThrow(
+      "cannot be represented as a single SingleId",
+    );
+
+    const aligned = RangeId.create(4, [0, 1], [2, 3], [4, 7]);
+    expect(aligned.toFlexId().equals(FlexId.create(3, 0, 3, 1, 2, 1))).toBe(
+      true,
+    );
+
+    const unaligned = RangeId.create(4, [1, 2], [2, 3], [4, 7]);
+    expect(() => unaligned.toFlexId()).toThrow(
+      "cannot be represented as a single FlexId",
+    );
+  });
+
+  it("FlexId: toFlexId は自身、toSingleId は空間 3 軸のズームが一致する場合のみ成功", () => {
+    const uniform = FlexId.create(4, 1, 4, 3, 4, 2);
+    expect(uniform.toFlexId().equals(uniform)).toBe(true);
+    expect(uniform.toSingleId().equals(SingleId.create(4, 1, 3, 2))).toBe(true);
+
+    const mixed = FlexId.create(4, 1, 5, 3, 4, 2);
+    expect(() => mixed.toSingleId()).toThrow(
+      "cannot be represented as a single SingleId",
+    );
+  });
+});

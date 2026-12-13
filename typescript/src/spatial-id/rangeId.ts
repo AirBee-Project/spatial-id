@@ -253,6 +253,42 @@ export class RangeId extends SpatialIdBase {
     return this;
   }
 
+  /**
+   * `f`・`x`・`y`・`t` の各範囲がすべて幅 1 の場合に {@link SingleId} へ変換する。
+   * 複数の {@link SingleId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toSingleId(): SingleId {
+    if (
+      this.f[0] === this.f[1] &&
+      this.x[0] === this.x[1] &&
+      this.y[0] === this.y[1] &&
+      this.t[0] === this.t[1]
+    ) {
+      return SingleId.createUncheckedWithTime(
+        this.zoom,
+        this.f[0],
+        this.x[0],
+        this.y[0],
+        this.i,
+        this.t[0],
+      );
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "SingleId" });
+  }
+
+  /**
+   * 4 軸すべてがそれぞれ単一の 2 の冪乗区間に収まる場合に {@link FlexId} へ変換する。
+   * 複数の {@link FlexId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toFlexId(): FlexId {
+    const iter = this.flexIds();
+    const first = iter.next();
+    if (!first.done && iter.next().done) {
+      return first.value;
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "FlexId" });
+  }
+
   /** すべての値が等しい {@link RangeId} かを判定する。 */
   public equals(other: SpatialId): boolean {
     return (

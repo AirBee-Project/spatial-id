@@ -56,6 +56,12 @@ export type SpatialIdErrorInfo =
       idKind: "SingleId" | "RangeId" | "FlexId";
       /** 解釈できなかった文字列。 */
       input: string;
+    }
+  | {
+      /** 対象の空間 ID 型 1 つで表せない（複数への分解が必要）。 */
+      kind: "NotSingle";
+      /** 変換先の ID の型。 */
+      target: "SingleId" | "FlexId";
     };
 
 /** 空間 ID の生成・変換・解析で発生するエラー。 */
@@ -85,6 +91,8 @@ export class SpatialIdError extends Error {
         return `Time interval 'i=${info.i}' is invalid (must be a positive integer no greater than Interval.MAX_SECONDS)`;
       case "ParseSpatialIdFormat":
         return `Failed to parse ${info.idKind} from '${info.input}'`;
+      case "NotSingle":
+        return `cannot be represented as a single ${info.target}`;
     }
   }
 }
