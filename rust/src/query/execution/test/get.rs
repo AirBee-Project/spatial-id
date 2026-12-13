@@ -408,13 +408,12 @@ fn get_with_overlapping_targets_yields_each_place_once_in_order() {
 
 #[test]
 fn collects_unit_values_into_spatial_id_set() {
-    let mut table = SpatialIdMap::<u32>::new();
+    let mut table = SpatialIdMap::<()>::new();
     let id = FlexId::new(16, 0, 16, 6, 16, 0).unwrap();
-    table.insert(id, 42);
+    table.insert(id, ());
 
     let set = table
         .query()
-        .map_values(|_| ())
         .get(..)
         .collect::<Result<crate::SpatialIdSet, _>>()
         .unwrap();
@@ -425,10 +424,7 @@ fn collects_unit_values_into_spatial_id_set() {
 
 #[test]
 fn collecting_into_spatial_id_set_yields_validation_error() {
-    let query = SpatialIdMap::<u32>::new()
-        .query()
-        .shift_x(100, 3)
-        .map_values(|_| ());
+    let query = SpatialIdMap::<()>::new().query().shift_x(100, 3);
     assert!(
         query
             .get(..)

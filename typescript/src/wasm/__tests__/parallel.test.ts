@@ -95,7 +95,7 @@ describe("enableParallel", () => {
     });
   });
 
-  it("並列版で空間演算・JSコールバック・エラー伝播が動き、そのまま終了できる", () => {
+  it("並列版で空間演算・エラー伝播が動き、そのまま終了できる", () => {
     const res = runIsolated(`
       const { SingleId } = spatialId;
       const { Coordinate, Sphere } = geometry;
@@ -115,19 +115,16 @@ describe("enableParallel", () => {
       const merged = Query.from(a)
         .falloffX(20, 2, "sum")
         .merge(Query.from(b).falloffX(20, 2, "max"), "max")
-        .mapValues((v) => v * 10)
-        .filterValues((v) => v >= 20 && v < 50)
         .toMap();
 
       const sumByX = [...merged].map(([id, v]) => id.toString() + "=" + v);
 
       let caught = "";
       try {
-        Query.from(a)
-          .merge(Query.from(b).mapValues(() => { throw new Error("boom"); }), "max")
-          .get();
+        const s = new SpatialIdMap([[SingleId.create(20, 0, 100, 200), "x"]]);
+        Query.from(s).falloffX(20, 2, "max").get();
       } catch (e) {
-        caught = e instanceof Error ? e.message : String(e);
+        caught = e instanceof Error ? e.name : String(e);
       }
 
       console.log(JSON.stringify({
@@ -147,12 +144,14 @@ describe("enableParallel", () => {
     expect(parsed.sphereCount).toBeGreaterThan(0);
     expect(parsed.setCount).toBe(1);
     expect(parsed.sumByX).toEqual([
-      "20/0/99/200=20",
-      "20/0/100/200=40",
-      "20/0/101/200=20",
-      "20/0/102/200=40",
-      "20/0/103/200=20",
+      "20/0/98/200=0",
+      "20/0/99/200=2",
+      "20/0/100/200=4",
+      "20/0/101/200=2",
+      "20/0/102/200=4",
+      "20/0/103/200=2",
+      "20/0/104/200=0",
     ]);
-    expect(parsed.caught).toBe("boom");
+    expect(parsed.caught).toBe("TypeError");
   });
 });

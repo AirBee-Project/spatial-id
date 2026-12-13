@@ -80,8 +80,8 @@ export interface RawHttpMap {
 
 export interface RawQuery {
   free(): void;
-  pushMap(map: RawMap): void;
-  pushHttpMap(map: RawHttpMap): void;
+  pushMap(map: RawMap, numeric: boolean): void;
+  pushHttpMap(map: RawHttpMap, numeric: boolean): void;
   shift(axis: number, z: number, index: number): void;
   zoomOutFxy(z: number, policy: number): void;
   extrude(
@@ -98,11 +98,6 @@ export interface RawQuery {
     direction: number | undefined,
     pattern: number,
     policy: number,
-  ): void;
-  transform(
-    kind: number,
-    withId: boolean,
-    f: (a: never, b: never) => unknown,
   ): void;
   merge(policy: number): void;
   validate(): void;

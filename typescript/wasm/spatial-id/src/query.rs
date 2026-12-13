@@ -3,30 +3,69 @@
 //! JS は演算を後置記法で積む（入力を積んでから演算を呼ぶ）。評価するメソッドは自身を消費するので、
 //! 1つの [`Query`] は1回だけ評価できる。
 //!
-//! HTTP のコレクションを入力に含む Query は [`ReadAsync`] になり、`getAsync` などの非同期のメソッドでしか評価できない。
-//!
-//! 値は [`Value`] で持ち、数値の演算の手前でだけ `i64` に直す。
+//! 数値の演算や数値の [`Policy`] を含むときは入力から `i64` として評価し、そうでなければ [`Value`] のまま評価する。
 
-use crate::codec::{Encode, decode_all, encode_entries};
+use crate::codec::{decode_all, encode_entries};
 use crate::http::HttpSpatialIdMap;
 use crate::map::SpatialIdMap;
 use crate::set::SpatialIdSet;
-use crate::value::{Failure, Local, Value};
+use crate::value::{Failure, JsErrorKind, Value};
 use futures_util::TryStreamExt;
 use futures_util::future::{AbortHandle, Abortable, Aborted};
-use js_sys::{Array, Float64Array, Function, RangeError, TypeError};
+use js_sys::Array;
+use spatial_id::collection::mem::{SpatialIdMap as InnerMap, SpatialIdSet as InnerSet};
 use spatial_id::query::merge_policy::{
     Average, KeepExisting, Max, Min, Overwrite, SaturatingSub, Sum,
 };
 use spatial_id::query::{
-    FalloffPattern, Query as Inner, QueryOutput, ReadAsync, ReadMode, ReadSync, SafeValue, Source,
+    FalloffPattern, Query as Inner, QueryIter, QueryOutput, QueryStream, ReadAsync, ReadMode,
+    ReadSync, SafeValue, Source, SyncSource,
 };
 use spatial_id::{FlexId, RangeId, Side};
 use wasm_bindgen::prelude::*;
 use web_sys::AbortSignal;
 
-/// 値の型ごとの Query。`M` は読み方。
-pub(crate) enum QueryNode<M: ReadMode> {
+struct IntMap {
+    map: InnerMap<Value>,
+    failure: Failure,
+}
+
+impl IntMap {
+    fn convert(failure: &Failure, value: Value) -> Result<i64, spatial_id::Error> {
+        match value {
+            Value::Int(n) => Ok(n),
+            _ => Err(failure
+                .fail(JsErrorKind::Type(
+                    "a numeric query value must be an integer",
+                ))
+                .into()),
+        }
+    }
+}
+
+impl Source for IntMap {
+    type Value = i64;
+    type Mode = ReadSync;
+
+    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, i64> {
+        let failure = self.failure.clone();
+        Box::pin(futures_util::StreamExt::map(
+            self.map.read_async(targets),
+            move |item| item.and_then(|(id, value)| Ok((id, Self::convert(&failure, value)?))),
+        ))
+    }
+}
+
+impl SyncSource for IntMap {
+    fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, i64>, spatial_id::Error> {
+        let failure = self.failure.clone();
+        Ok(QueryIter::from_ordered(self.map.read(targets)?.map(
+            move |item| item.and_then(|(id, value)| Ok((id, Self::convert(&failure, value)?))),
+        )))
+    }
+}
+
+enum QueryNode<M: ReadMode> {
     Js(Inner<Value, M>),
     Int(Inner<i64, M>),
 }
@@ -38,36 +77,127 @@ impl<M: ReadMode> QueryNode<M> {
             Self::Int(q) => q.validate(),
         }
     }
+
+    fn output<'a, V: SafeValue + 'static>(
+        query: &'a Inner<V, M>,
+        targets: Vec<RangeId>,
+        overlapping: bool,
+    ) -> QueryOutput<'a, V, M> {
+        if overlapping {
+            query.get_overlapping(targets)
+        } else {
+            query.get(targets)
+        }
+    }
+
+    fn int_to_value(n: i64, failure: &Failure) -> Result<Value, spatial_id::Error> {
+        Value::int(n).ok_or_else(|| {
+            failure
+                .fail(JsErrorKind::Range(
+                    "a query value exceeds the safe integer range",
+                ))
+                .into()
+        })
+    }
+
+    async fn collect_values<C>(
+        self,
+        targets: Vec<RangeId>,
+        overlapping: bool,
+        failure: &Failure,
+    ) -> Result<C, spatial_id::Error>
+    where
+        C: Default + Extend<(RangeId, Value)>,
+    {
+        match self {
+            Self::Js(q) => Self::output(&q, targets, overlapping).try_collect().await,
+            Self::Int(q) => {
+                futures_util::StreamExt::map(Self::output(&q, targets, overlapping), |r| {
+                    r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?)))
+                })
+                .try_collect()
+                .await
+            }
+        }
+    }
+
+    async fn collect_set_async(self) -> Result<InnerSet, spatial_id::Error> {
+        match self {
+            Self::Js(q) => {
+                Self::output(&q, vec![RangeId::WHOLE], false)
+                    .map_ok(|(id, _)| id)
+                    .try_collect()
+                    .await
+            }
+            Self::Int(q) => {
+                Self::output(&q, vec![RangeId::WHOLE], false)
+                    .map_ok(|(id, _)| id)
+                    .try_collect()
+                    .await
+            }
+        }
+    }
 }
 
-/// スタックに積む Query。読み方は型引数でしか区別できないので、読み方ごとに分けて持つ。
+impl QueryNode<ReadSync> {
+    fn collect_flex_ids(
+        self,
+        targets: Vec<RangeId>,
+        overlapping: bool,
+        failure: &Failure,
+    ) -> Result<Vec<(FlexId, Value)>, spatial_id::Error> {
+        match self {
+            Self::Js(q) => Self::output(&q, targets, overlapping).flex_ids().collect(),
+            Self::Int(q) => Self::output(&q, targets, overlapping)
+                .flex_ids()
+                .map(|r| r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?))))
+                .collect(),
+        }
+    }
+
+    fn collect_map(self, failure: &Failure) -> Result<InnerMap<Value>, spatial_id::Error> {
+        match self {
+            Self::Js(q) => q.get(..).collect(),
+            Self::Int(q) => q
+                .get(..)
+                .map(|r| r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?))))
+                .collect(),
+        }
+    }
+
+    fn collect_set(self) -> Result<InnerSet, spatial_id::Error> {
+        match self {
+            Self::Js(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
+            Self::Int(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
+        }
+    }
+}
+
+// 読み方は型引数でしか区別できないので、同期と非同期に分けて持つ
 enum Entry {
     Sync(QueryNode<ReadSync>),
     Async(QueryNode<ReadAsync>),
 }
 
-/// `$entry` の読み方を保ったまま、中の [`QueryNode`] を `$n` に束縛して `$body` の [`QueryNode`] に変える。
-macro_rules! each_mode {
-    ($entry:expr, $n:ident => $body:expr) => {
+macro_rules! with_entry {
+    ($entry:expr, $node:ident => $body:expr) => {
         match $entry {
-            Entry::Sync($n) => Entry::Sync($body),
-            Entry::Async($n) => Entry::Async($body),
+            Entry::Sync($node) => $body,
+            Entry::Async($node) => $body,
         }
     };
 }
 
-/// `$entry` の中の [`QueryNode`] を `$n` に束縛して `$body` を評価する。
-macro_rules! with_mode {
-    ($entry:expr, $n:ident => $body:expr) => {
+macro_rules! map_entry {
+    ($entry:expr, $node:ident => $body:expr) => {
         match $entry {
-            Entry::Sync($n) => $body,
-            Entry::Async($n) => $body,
+            Entry::Sync($node) => Entry::Sync($body),
+            Entry::Async($node) => Entry::Async($body),
         }
     };
 }
 
-/// 2つの [`Entry`] を `$l` と `$r` に束縛し、`$body` の [`QueryNode`] にする。どちらかが非同期なら結果も非同期になる。
-macro_rules! join_modes {
+macro_rules! join_entries {
     ($lhs:expr, $rhs:expr, ($l:ident, $r:ident) => $body:expr) => {
         match ($lhs, $rhs) {
             (Entry::Sync($l), Entry::Sync($r)) => Entry::Sync($body),
@@ -82,7 +212,7 @@ macro_rules! join_modes {
 struct Abort(AbortSignal, Closure<dyn FnMut()>);
 
 impl Abort {
-    /// `future` を待つ。`signal` が中断されたら `future` を drop し、`signal.reason` を返す。
+    /// `signal` が中断されたら `future` を drop し、`signal.reason` を返す。
     async fn run<F: Future>(signal: Option<AbortSignal>, future: F) -> Result<F::Output, JsValue> {
         let Some(signal) = signal else {
             return Ok(future.await);
@@ -119,8 +249,10 @@ enum Policy {
     SaturatingSub,
 }
 
-impl Policy {
-    fn decode(code: u8) -> Result<Self, JsError> {
+impl TryFrom<u8> for Policy {
+    type Error = JsError;
+
+    fn try_from(code: u8) -> Result<Self, Self::Error> {
         Ok(match code {
             0 => Self::Overwrite,
             1 => Self::KeepExisting,
@@ -132,13 +264,8 @@ impl Policy {
             _ => return Err(JsError::new("unknown merge policy")),
         })
     }
-
-    fn numeric(self) -> bool {
-        !matches!(self, Self::Overwrite | Self::KeepExisting)
-    }
 }
 
-/// 値の型を問わない規則を `$p` に束縛して `$body` を評価する。
 macro_rules! any_policy {
     ($policy:expr, $p:ident => $body:expr) => {
         match $policy {
@@ -150,12 +277,11 @@ macro_rules! any_policy {
                 let $p = KeepExisting;
                 $body
             }
-            _ => unreachable!("数値の規則は Int に直してから使う"),
+            _ => return Err(JsError::new("numeric merge policy requires numeric inputs")),
         }
     };
 }
 
-/// すべての規則を `$p` に束縛して `$body` を評価する。
 macro_rules! int_policy {
     ($policy:expr, $p:ident => $body:expr) => {
         match $policy {
@@ -191,36 +317,6 @@ macro_rules! int_policy {
     };
 }
 
-fn integer<T: TryFrom<i64>>(value: f64, name: &str) -> Result<T, JsError> {
-    Value::safe_integer(value)
-        .and_then(|n| T::try_from(n).ok())
-        .ok_or_else(|| JsError::new(&format!("{name} is out of range: {value}")))
-}
-
-fn falloff_pattern(code: u8) -> Result<FalloffPattern, JsError> {
-    Ok(match code {
-        0 => FalloffPattern::Linear,
-        1 => FalloffPattern::QuadraticIn,
-        2 => FalloffPattern::QuadraticOut,
-        _ => return Err(JsError::new("unknown falloff pattern")),
-    })
-}
-
-fn side(code: Option<u8>) -> Result<Option<Side>, JsError> {
-    Ok(match code {
-        None => None,
-        Some(0) => Some(Side::Lower),
-        Some(1) => Some(Side::Upper),
-        Some(_) => return Err(JsError::new("unknown direction")),
-    })
-}
-
-fn encode_flex_id(id: FlexId) -> Float64Array {
-    let mut out = Vec::with_capacity(8);
-    id.encode(&mut out);
-    Float64Array::from(out.as_slice())
-}
-
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct Query {
@@ -236,74 +332,19 @@ impl Query {
     }
 
     fn single(&mut self) -> Result<Entry, JsError> {
-        let node = self.pop()?;
+        let entry = self.pop()?;
         if !self.stack.is_empty() {
             return Err(JsError::new("the query has unused inputs"));
         }
-        Ok(node)
+        Ok(entry)
     }
 
-    /// 同期でしか評価できないメソッドに渡された Query を取り出す。
     fn single_sync(&mut self) -> Result<QueryNode<ReadSync>, JsError> {
         match self.single()? {
             Entry::Sync(node) => Ok(node),
             Entry::Async(_) => Err(JsError::new(
                 "the query reads an HTTP collection and can only be evaluated asynchronously",
             )),
-        }
-    }
-
-    fn to_int<M: ReadMode>(&self, node: QueryNode<M>) -> Inner<i64, M> {
-        match node {
-            QueryNode::Int(q) => q,
-            QueryNode::Js(q) => {
-                let failure = self.failure.clone();
-                q.try_filter_map(move |_, v: Value| match v {
-                    Value::Int(n) => Ok(Some(n)),
-                    _ => Err(failure
-                        .fail(TypeError::new("a numeric query value must be an integer").into())),
-                })
-            }
-        }
-    }
-
-    fn to_js<M: ReadMode>(&self, node: QueryNode<M>) -> Inner<Value, M> {
-        match node {
-            QueryNode::Js(q) => q,
-            QueryNode::Int(q) => {
-                let failure = self.failure.clone();
-                q.try_filter_map(move |_, n: i64| {
-                    Value::int(n).map(Some).ok_or_else(|| {
-                        failure.fail(
-                            RangeError::new("a query value exceeds the safe integer range").into(),
-                        )
-                    })
-                })
-            }
-        }
-    }
-
-    fn pop_for(&mut self, policy: Policy) -> Result<Entry, JsError> {
-        let entry = self.pop()?;
-        Ok(if policy.numeric() {
-            each_mode!(entry, n => QueryNode::Int(self.to_int(n)))
-        } else {
-            entry
-        })
-    }
-
-    fn merge_nodes<M1: ReadMode, M2: ReadMode>(
-        &self,
-        policy: Policy,
-        lhs: QueryNode<M1>,
-        rhs: QueryNode<M2>,
-    ) -> QueryNode<M1::Join<M2>> {
-        if policy.numeric() || matches!((&lhs, &rhs), (QueryNode::Int(_), QueryNode::Int(_))) {
-            let (lhs, rhs) = (self.to_int(lhs), self.to_int(rhs));
-            QueryNode::Int(int_policy!(policy, p => lhs.merge(rhs, p)))
-        } else {
-            let (lhs, rhs) = (self.to_js(lhs), self.to_js(rhs));
-            QueryNode::Js(any_policy!(policy, p => lhs.merge(rhs, p)))
         }
     }
 
@@ -314,69 +355,12 @@ impl Query {
         }
     }
 
-    fn output<'a, V: SafeValue + 'static, M: ReadMode>(
-        query: &'a Inner<V, M>,
-        targets: Vec<RangeId>,
-        overlapping: bool,
-    ) -> QueryOutput<'a, V, M> {
-        if overlapping {
-            query.get_overlapping(targets)
-        } else {
-            query.get(targets)
-        }
-    }
-
-    /// 評価中に覚えた JS 側の失敗があればそれを、なければ評価の結果を返す。
+    /// 評価中に覚えた JS 側の失敗があればそれを優先して返す。
     fn finish<T>(&self, result: Result<T, spatial_id::Error>) -> Result<T, JsValue> {
         if let Some(error) = self.failure.take() {
             return Err(error);
         }
         result.map_err(|e| JsError::new(&e.to_string()).into())
-    }
-
-    fn transform_node<M: ReadMode>(
-        &self,
-        node: QueryNode<M>,
-        kind: u8,
-        with_id: bool,
-        f: Function,
-    ) -> Result<QueryNode<M>, JsError> {
-        let q = self.to_js(node);
-        let failure = self.failure.clone();
-        let f = Local::new(f);
-        let call = move |id: FlexId, value: &Value| -> Result<JsValue, JsValue> {
-            let js = value.to_js();
-            if with_id {
-                f.get().call2(&JsValue::UNDEFINED, &encode_flex_id(id), &js)
-            } else {
-                f.get().call1(&JsValue::UNDEFINED, &js)
-            }
-        };
-        Ok(QueryNode::Js(match kind {
-            0 => q.try_filter_map(move |id, value| {
-                call(id, &value)
-                    .map(|r| r.is_truthy().then_some(value))
-                    .map_err(|e| failure.fail(e))
-            }),
-            1 => q.try_filter_map(move |id, value| {
-                call(id, &value)
-                    .and_then(|v| Value::try_from(&v))
-                    .map(Some)
-                    .map_err(|e| failure.fail(e))
-            }),
-            2 => q.try_filter_map(move |id, value| {
-                call(id, &value)
-                    .and_then(|v| {
-                        if v.is_undefined() {
-                            Ok(None)
-                        } else {
-                            Value::try_from(&v).map(Some)
-                        }
-                    })
-                    .map_err(|e| failure.fail(e))
-            }),
-            _ => return Err(JsError::new("unknown transform")),
-        }))
     }
 }
 
@@ -388,21 +372,38 @@ impl Query {
     }
 
     #[wasm_bindgen(js_name = pushMap)]
-    pub fn push_map(&mut self, map: &SpatialIdMap) {
+    pub fn push_map(&mut self, map: &SpatialIdMap, numeric: bool) {
         // 木の節は参照カウントで共有されるので、複製は根だけで済む
-        self.stack
-            .push(Entry::Sync(QueryNode::Js(map.0.clone().query())));
+        let map = map.0.clone();
+        let node = if numeric {
+            QueryNode::Int(
+                IntMap {
+                    map,
+                    failure: self.failure.clone(),
+                }
+                .query(),
+            )
+        } else {
+            QueryNode::Js(map.query())
+        };
+        self.stack.push(Entry::Sync(node));
     }
 
     #[wasm_bindgen(js_name = pushHttpMap)]
-    pub fn push_http_map(&mut self, map: &HttpSpatialIdMap) {
-        self.stack.push(Entry::Async(map.node(&self.failure)));
+    pub fn push_http_map(&mut self, map: &HttpSpatialIdMap, numeric: bool) {
+        let remote = map.remote();
+        let node = if numeric {
+            QueryNode::Int(remote.query_int(&self.failure))
+        } else {
+            QueryNode::Js(remote.query_js(&self.failure))
+        };
+        self.stack.push(Entry::Async(node));
     }
 
     /// `axis` は 0 が F、1 が X、2 が Y。
     pub fn shift(&mut self, axis: u8, z: f64, index: f64) -> Result<(), JsError> {
-        let z: u8 = integer(z, "z")?;
-        let index: i32 = integer(index, "index")?;
+        let z: u8 = Value::parse_int(z, "z")?;
+        let index: i32 = Value::parse_int(index, "index")?;
         macro_rules! shift {
             ($q:expr) => {
                 match axis {
@@ -413,7 +414,7 @@ impl Query {
                 }
             };
         }
-        let entry = each_mode!(self.pop()?, n => match n {
+        let entry = map_entry!(self.pop()?, n => match n {
             QueryNode::Js(q) => QueryNode::Js(shift!(q)),
             QueryNode::Int(q) => QueryNode::Int(shift!(q)),
         });
@@ -423,9 +424,9 @@ impl Query {
 
     #[wasm_bindgen(js_name = zoomOutFxy)]
     pub fn zoom_out_fxy(&mut self, z: f64, policy: u8) -> Result<(), JsError> {
-        let z: u8 = integer(z, "z")?;
-        let policy = Policy::decode(policy)?;
-        let entry = each_mode!(self.pop_for(policy)?, n => match n {
+        let z: u8 = Value::parse_int(z, "z")?;
+        let policy = Policy::try_from(policy)?;
+        let entry = map_entry!(self.pop()?, n => match n {
             QueryNode::Js(q) => QueryNode::Js(any_policy!(policy, p => q.zoom_out_fxy(z, p))),
             QueryNode::Int(q) => QueryNode::Int(int_policy!(policy, p => q.zoom_out_fxy(z, p))),
         });
@@ -442,19 +443,34 @@ impl Query {
         end: f64,
         policy: u8,
     ) -> Result<(), JsError> {
-        let z: u8 = integer(z, "z")?;
-        let policy = Policy::decode(policy)?;
+        let z: u8 = Value::parse_int(z, "z")?;
+        let policy = Policy::try_from(policy)?;
         macro_rules! extrude {
             ($q:expr, $p:ident) => {
                 match axis {
-                    0 => $q.extrude_f(z, integer(start, "start")?, integer(end, "end")?, $p),
-                    1 => $q.extrude_x(z, integer(start, "start")?, integer(end, "end")?, $p),
-                    2 => $q.extrude_y(z, integer(start, "start")?, integer(end, "end")?, $p),
+                    0 => $q.extrude_f(
+                        z,
+                        Value::parse_int(start, "start")?,
+                        Value::parse_int(end, "end")?,
+                        $p,
+                    ),
+                    1 => $q.extrude_x(
+                        z,
+                        Value::parse_int(start, "start")?,
+                        Value::parse_int(end, "end")?,
+                        $p,
+                    ),
+                    2 => $q.extrude_y(
+                        z,
+                        Value::parse_int(start, "start")?,
+                        Value::parse_int(end, "end")?,
+                        $p,
+                    ),
                     _ => return Err(JsError::new("unknown axis")),
                 }
             };
         }
-        let entry = each_mode!(self.pop_for(policy)?, n => match n {
+        let entry = map_entry!(self.pop()?, n => match n {
             QueryNode::Js(q) => QueryNode::Js(any_policy!(policy, p => extrude!(q, p))),
             QueryNode::Int(q) => QueryNode::Int(int_policy!(policy, p => extrude!(q, p))),
         });
@@ -472,46 +488,53 @@ impl Query {
         pattern: u8,
         policy: u8,
     ) -> Result<(), JsError> {
-        let z: u8 = integer(z, "z")?;
-        let radius: u32 = integer(radius, "radius")?;
-        let direction = side(direction)?;
-        let pattern = falloff_pattern(pattern)?;
-        let policy = Policy::decode(policy)?;
-        let entry = each_mode!(self.pop()?, n => {
-            let q = self.to_int(n);
-            QueryNode::Int(int_policy!(policy, p => match axis {
+        let z: u8 = Value::parse_int(z, "z")?;
+        let radius: u32 = Value::parse_int(radius, "radius")?;
+        let direction = match direction {
+            None => None,
+            Some(0) => Some(Side::Lower),
+            Some(1) => Some(Side::Upper),
+            Some(_) => return Err(JsError::new("unknown direction")),
+        };
+        let pattern = match pattern {
+            0 => FalloffPattern::Linear,
+            1 => FalloffPattern::QuadraticIn,
+            2 => FalloffPattern::QuadraticOut,
+            _ => return Err(JsError::new("unknown falloff pattern")),
+        };
+        let policy = Policy::try_from(policy)?;
+        let entry = map_entry!(self.pop()?, n => match n {
+            QueryNode::Int(q) => QueryNode::Int(int_policy!(policy, p => match axis {
                 0 => q.falloff_f(z, radius, direction, pattern, p),
                 1 => q.falloff_x(z, radius, direction, pattern, p),
                 2 => q.falloff_y(z, radius, direction, pattern, p),
                 _ => return Err(JsError::new("unknown axis")),
-            }))
+            })),
+            QueryNode::Js(_) => return Err(JsError::new("falloff requires numeric inputs")),
         });
         self.stack.push(entry);
         Ok(())
     }
 
-    /// `kind` は 0 が filter、1 が map、2 が filterMap。filterMap は `undefined` を返した要素を取り除く。
-    ///
-    /// `withId` のとき `f` は `(flexId, value)`、そうでなければ `(value)` を受け取る。
-    /// `flexId` は `[fz, f, xz, x, yz, y, tz, t]` の数値列。
-    pub fn transform(&mut self, kind: u8, with_id: bool, f: Function) -> Result<(), JsError> {
-        let entry = each_mode!(self.pop()?, n => self.transform_node(n, kind, with_id, f)?);
-        self.stack.push(entry);
-        Ok(())
-    }
-
-    /// 積んだ2つを `policy` で重ね合わせる。
     pub fn merge(&mut self, policy: u8) -> Result<(), JsError> {
-        let policy = Policy::decode(policy)?;
+        let policy = Policy::try_from(policy)?;
         let rhs = self.pop()?;
         let lhs = self.pop()?;
-        let entry = join_modes!(lhs, rhs, (l, r) => self.merge_nodes(policy, l, r));
+        let entry = join_entries!(lhs, rhs, (l, r) => match (l, r) {
+            (QueryNode::Js(l), QueryNode::Js(r)) => {
+                QueryNode::Js(any_policy!(policy, p => l.merge(r, p)))
+            }
+            (QueryNode::Int(l), QueryNode::Int(r)) => {
+                QueryNode::Int(int_policy!(policy, p => l.merge(r, p)))
+            }
+            _ => return Err(JsError::new("mismatched query value modes")),
+        });
         self.stack.push(entry);
         Ok(())
     }
 
     pub fn validate(mut self) -> Result<(), JsValue> {
-        let result = with_mode!(self.single()?, n => n.validate());
+        let result = with_entry!(self.single()?, n => n.validate());
         self.finish(result)
     }
 
@@ -521,32 +544,26 @@ impl Query {
     #[wasm_bindgen(unchecked_return_type = "[Float64Array, unknown[]]")]
     pub fn get(mut self, targets: Option<Vec<f64>>, overlapping: bool) -> Result<Array, JsValue> {
         let node = self.single_sync()?;
-        let q = self.to_js(node);
-        let output = Self::output(&q, Self::targets(targets)?, overlapping);
-        let result = output.flex_ids().collect::<Result<Vec<_>, _>>();
+        let targets = Self::targets(targets)?;
+        let result = node.collect_flex_ids(targets, overlapping, &self.failure);
         Ok(encode_entries(self.finish(result)?.into_iter()))
     }
 
     #[wasm_bindgen(js_name = toMap)]
     pub fn to_map(mut self) -> Result<SpatialIdMap, JsValue> {
-        let node = self.single_sync()?;
-        let result = self.to_js(node).get(..).collect();
+        let result = self.single_sync()?.collect_map(&self.failure);
         self.finish(result).map(SpatialIdMap)
     }
 
     #[wasm_bindgen(js_name = toSet)]
     pub fn to_set(mut self) -> Result<SpatialIdSet, JsValue> {
-        let result = match self.single_sync()? {
-            QueryNode::Js(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
-            QueryNode::Int(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
-        };
+        let result = self.single_sync()?.collect_set();
         self.finish(result).map(SpatialIdSet)
     }
 
     /// [`get`](Self::get) と同じだが、どちらの読み方の Query も評価できる。
     ///
     /// 非同期の評価は RangeId で返すので、同じ領域を表す FlexId に直して返す。
-    ///
     /// `signal` が中断されると、`signal.reason` で reject する。
     #[wasm_bindgen(js_name = getAsync, unchecked_return_type = "[Float64Array, unknown[]]")]
     pub async fn get_async(
@@ -557,18 +574,13 @@ impl Query {
     ) -> Result<Array, JsValue> {
         let targets = Self::targets(targets)?;
         let entry = self.single()?;
-        let result = Abort::run(signal, async {
-            with_mode!(entry, n => {
-                let q = self.to_js(n);
-                Self::output(&q, targets, overlapping)
-                    .try_collect::<Vec<_>>()
-                    .await
-            })
+        let result: Result<Vec<(RangeId, Value)>, _> = Abort::run(signal, async {
+            with_entry!(entry, n => n.collect_values(targets, overlapping, &self.failure).await)
         })
         .await?;
         let entries = self.finish(result)?;
         Ok(encode_entries(entries.into_iter().flat_map(
-            |(range, value): (RangeId, Value)| {
+            |(range, value)| {
                 range
                     .flex_ids()
                     .map(move |flex| (flex, value.clone()))
@@ -583,13 +595,8 @@ impl Query {
         signal: Option<AbortSignal>,
     ) -> Result<SpatialIdMap, JsValue> {
         let entry = self.single()?;
-        let result = Abort::run(signal, async {
-            with_mode!(entry, n => {
-                let q = self.to_js(n);
-                Self::output(&q, vec![RangeId::WHOLE], false)
-                    .try_collect()
-                    .await
-            })
+        let result: Result<InnerMap<Value>, _> = Abort::run(signal, async {
+            with_entry!(entry, n => n.collect_values(vec![RangeId::WHOLE], false, &self.failure).await)
         })
         .await?;
         self.finish(result).map(SpatialIdMap)
@@ -602,20 +609,7 @@ impl Query {
     ) -> Result<SpatialIdSet, JsValue> {
         let entry = self.single()?;
         let result = Abort::run(signal, async {
-            with_mode!(entry, n => match n {
-                QueryNode::Js(q) => {
-                    Self::output(&q, vec![RangeId::WHOLE], false)
-                        .map_ok(|(id, _)| id)
-                        .try_collect()
-                        .await
-                }
-                QueryNode::Int(q) => {
-                    Self::output(&q, vec![RangeId::WHOLE], false)
-                        .map_ok(|(id, _)| id)
-                        .try_collect()
-                        .await
-                }
-            })
+            with_entry!(entry, n => n.collect_set_async().await)
         })
         .await?;
         self.finish(result).map(SpatialIdSet)

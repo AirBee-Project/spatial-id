@@ -224,12 +224,6 @@ harness = false
 required-features = ["unstable"]
 
 [[bench]]
-name = "query_unary_filter_values"
-path = "benches/query/unary/filter_values.rs"
-harness = false
-required-features = ["unstable"]
-
-[[bench]]
 name = "query_unary_zoom_out"
 path = "benches/query/unary/zoom_out.rs"
 harness = false
