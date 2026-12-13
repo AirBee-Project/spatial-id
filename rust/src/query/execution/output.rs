@@ -1,31 +1,22 @@
 use crate::query::query_iter::{BoxFuture, QueryIter};
 use crate::query::{QueryNode, ReadMode, ReadSync, SafeValue};
-use crate::{Error, FlexId, RangeId, SingleId, SpatialIdSet};
+use crate::{Error, FlexId, RangeId, SpatialIdSet};
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 use futures_util::{FutureExt, Stream};
 
-/// [`Query::get`](crate::query::Query::get) などの結果を順に返す列。
+/// [`Query::get`](crate::query::Query::get) などの結果を、木が保持する [`FlexId`] と値のまま順に返す列。
+///
+/// [`Query::get`](crate::query::Query::get) などは、これを包んだ [`SpatialIdIter`](crate::collection::SpatialIdIter) を返す。
+/// この列そのものは [`SpatialIdIter::flex_ids`](crate::collection::SpatialIdIter::flex_ids) で受け取る。
 ///
 /// [`Stream`] として読むと、入力源を [`Source::read_async`](crate::query::Source::read_async) で読む。
 /// `M` が [`ReadSync`] のときは [`Iterator`] としても読め、入力源を [`SyncSource::read`](crate::query::SyncSource::read) で読む。
-/// 結果をまとめて受け取るには、[`Iterator::collect`] や `TryStreamExt::try_collect` で受け取るコレクションに集める。
-///
-/// ```
-/// # use spatial_id::collection::mem::SpatialIdMap;
-/// # use spatial_id::query::Source;
-/// # let table = SpatialIdMap::<u32>::new();
-/// let map: SpatialIdMap<u32> = table.query().get(..).collect::<Result<_, _>>()?;
-/// # Ok::<(), spatial_id::Error>(())
-/// ```
 ///
 /// 検証や評価の開始に失敗すると、最初の要素として [`Err`] を返して終わる。
 /// 読み出しや演算に失敗すると、その位置で [`Err`] を返す。
-///
-/// 要素は [`RangeId`] で返す。木が保持する [`FlexId`] のまま受け取るには [`QueryOutput::flex_ids`]、
-/// 各要素を [`SingleId`] へ展開するには [`QueryOutput::single_ids`] を使う。
 ///
 /// 返す要素は互いに素である。全体を評価したときと [`Query::get_overlapping`](crate::query::Query::get_overlapping) の結果は FlexId の Z-order 列になるが、
 /// [`Query::get`](crate::query::Query::get) で `targets` に切り取った結果は、`targets` の形によって順序が前後することがある。
@@ -78,33 +69,6 @@ impl<'a, V: SafeValue + 'static, M: ReadMode> QueryOutput<'a, V, M> {
 }
 
 impl<'a, V: SafeValue + 'static> QueryOutput<'a, V> {
-    /// 結果を [`FlexId`] で順に返すイテレーターにする。
-    ///
-    /// 要素の順序や評価の進み方、エラーの返し方は、この [`QueryOutput`] 自身を読む場合と同じ。
-    /// [`QueryOutput`] 自身は同じ領域を [`RangeId`] で返す。
-    pub fn flex_ids(mut self) -> impl Iterator<Item = Result<(FlexId, V), Error>> + 'a {
-        core::iter::from_fn(move || self.next_flex())
-    }
-
-    /// 各要素を [`SingleId`] へ展開して順に返すイテレーターにする。
-    ///
-    /// 評価の進み方やエラーの返し方は、この [`QueryOutput`] 自身を読む場合と同じ。
-    pub fn single_ids(self) -> impl Iterator<Item = Result<(SingleId, V), Error>> + 'a {
-        self.flex_ids().flat_map(|res| {
-            let (singles, err) = match res {
-                Ok((id, value)) => (
-                    Some(
-                        id.single_ids()
-                            .map(move |single| Ok((single, value.clone()))),
-                    ),
-                    None,
-                ),
-                Err(e) => (None, Some(Err(e))),
-            };
-            err.into_iter().chain(singles.into_iter().flatten())
-        })
-    }
-
     fn next_flex(&mut self) -> Option<Result<(FlexId, V), Error>> {
         if let State::Idle = self.state {
             let stream = self
@@ -120,13 +84,10 @@ impl<'a, V: SafeValue + 'static> QueryOutput<'a, V> {
 }
 
 impl<V: SafeValue + 'static> Iterator for QueryOutput<'_, V> {
-    type Item = Result<(RangeId, V), Error>;
+    type Item = Result<(FlexId, V), Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        Some(
-            self.next_flex()?
-                .map(|(id, value)| (RangeId::from(id), value)),
-        )
+        self.next_flex()
     }
 }
 
@@ -134,7 +95,7 @@ impl<V: SafeValue + 'static> Iterator for QueryOutput<'_, V> {
 impl<V: SafeValue + 'static, M: ReadMode> Unpin for QueryOutput<'_, V, M> {}
 
 impl<V: SafeValue + 'static, M: ReadMode> Stream for QueryOutput<'_, V, M> {
-    type Item = Result<(RangeId, V), Error>;
+    type Item = Result<(FlexId, V), Error>;
 
     /// [`Iterator::next`] と同じ要素を返す。最初の要素を読むときに、全ての入力源から評価に要る範囲を非同期に読み、
     /// そのあとの演算と 2 件目からの要素は同期で返す。
@@ -153,10 +114,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Stream for QueryOutput<'_, V, M> {
                 return Poll::Ready(Some(Err(e)));
             }
         }
-        Poll::Ready(
-            this.pull()
-                .map(|item| item.map(|(id, value)| (RangeId::from(id), value))),
-        )
+        Poll::Ready(this.pull())
     }
 }
 

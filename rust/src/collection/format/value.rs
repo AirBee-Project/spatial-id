@@ -4,7 +4,7 @@ use alloc::string::String;
 /// disk 形式の SpatialIdMap に入れられる値。値とバイト列を相互に変換する。
 ///
 /// 次の表の組み込みの型だけが実装する。
-pub trait DiskValue: Clone + sealed::Sealed {
+pub trait DiskValue: Clone + PartialEq + sealed::Sealed {
     /// ファイルに書き、別の型で開こうとしたときに見つけるための名前。
     ///
     /// ほかの言語からも読めるよう、言語に依存しない名前を返す。

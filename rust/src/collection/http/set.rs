@@ -1,7 +1,7 @@
 use super::map::SpatialIdMap;
 use super::tree::RemoteTree;
 use crate::collection::SpatialIdIter;
-use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{Error, FlexId, SpatialId, ZoomLevel};
 use core::iter::FusedIterator;
 use reqwest::{Client, IntoUrl};
 
@@ -67,24 +67,13 @@ impl SpatialIdSet {
         self.inner.max_zoomlevel().await
     }
 
-    pub async fn reconstructed_time_ranges(
+    /// 集合が保持するすべての空間IDを返す。
+    pub async fn iter(
         &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl ExactSizeIterator<Item = RangeId> + FusedIterator + use<>, Error> {
-        let ranges = self
-            .inner
-            .reconstructed_time_ranges(allowed_intervals)
-            .await?;
-        Ok(ranges.into_iter().map(|(range, ())| range))
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、集合全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl Iterator<Item = SingleId> + use<>, Error> {
-        let singles = self.inner.flat_single_ids(allowed_intervals).await?;
-        Ok(singles.map(|(id, ())| id))
+    ) -> Result<SpatialIdIter<impl ExactSizeIterator<Item = FlexId> + FusedIterator + use<>>, Error>
+    {
+        let found = self.inner.entries().await?;
+        Ok(SpatialIdIter::new(found.into_iter().map(|(id, ())| id)))
     }
 
     /// 集合が空かどうかを判定する。

@@ -15,8 +15,14 @@ mod tests {
         items.into_iter().map(RangeId::from).collect()
     }
 
+    /// 返す要素のうち最も高いズームレベルにそろえて展開する。
     fn as_single(items: Vec<FlexId>) -> Vec<SingleId> {
-        items.into_iter().flat_map(FlexId::single_ids).collect()
+        let ranges = as_range(items);
+        let max_z = ranges.iter().map(RangeId::z).max().unwrap_or_default();
+        ranges
+            .into_iter()
+            .flat_map(|id| id.spatial_children_at_zoom(max_z).unwrap().single_ids())
+            .collect()
     }
 
     /// 既定の `RangeId` 版・`.flex_ids()`・`.single_ids()` が同じ領域を返す。
@@ -31,7 +37,6 @@ mod tests {
             set.iter().single_ids().collect::<Vec<_>>(),
             as_single(iter_flex)
         );
-        assert_eq!(set.iter().len(), set.count());
         assert_eq!(set.iter().flex_ids().len(), set.count());
 
         let get_flex: Vec<_> = set.get(target).flex_ids().collect();

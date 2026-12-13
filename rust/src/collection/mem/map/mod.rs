@@ -11,7 +11,7 @@ pub(crate) mod par;
 #[cfg(test)]
 mod test;
 
-use crate::{AllowedIntervals, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{FlexId, RangeId, SpatialId, ZoomLevel};
 
 /// 空間IDごとに値を持つマップ。
 ///
@@ -129,25 +129,6 @@ where
         self.inner.max_zoomlevel()
     }
 
-    /// 時間方向に隣接する同値の [`FlexId`] を結合した [`RangeId`] と値を返す。**ズームレベルは変えない**。
-    ///
-    /// `allowed_intervals` が [`None`] なら、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1区間になる。
-    /// [`AllowedIntervals`] を渡すと、その候補のうち区間を割り切る最も粗い単位で表す。
-    pub fn reconstructed_time_ranges<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = (RangeId, &'a V)> + 'a {
-        self.inner.reconstructed_time_ranges(allowed_intervals)
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、テーブル全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub fn flat_single_ids<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = (SingleId, &'a V)> + 'a {
-        self.inner.flat_single_ids(allowed_intervals)
-    }
-
     /// テーブルが空かどうかを判定する。
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
@@ -204,7 +185,7 @@ impl<V: Eq + Hash + Clone> SpatialIdMap<V> {
     }
 }
 
-impl<V: Clone> IntoIterator for SpatialIdMap<V> {
+impl<V: PartialEq + Clone> IntoIterator for SpatialIdMap<V> {
     type Item = (RangeId, V);
     type IntoIter = SpatialIdIter<IntoIter<V>>;
 
@@ -213,7 +194,7 @@ impl<V: Clone> IntoIterator for SpatialIdMap<V> {
     }
 }
 
-/// `(SpatialId, V)` 列から作る。[`SingleId`] / [`RangeId`] / [`FlexId`] のいずれも渡せる。
+/// `(SpatialId, V)` 列から作る。[`SingleId`](crate::SingleId) / [`RangeId`] / [`FlexId`] のいずれも渡せる。
 impl<S: SpatialId, V: PartialEq + Clone> FromIterator<(S, V)> for SpatialIdMap<V> {
     fn from_iter<T: IntoIterator<Item = (S, V)>>(iter: T) -> Self {
         Self {

@@ -420,7 +420,7 @@ mod tests {
 
         // 内容は完全に往復する（`{i}` のラベルが変わっても秒区間は同じ）。
         let restored: SpatialIdMap<i32> = serde_json::from_str(&json).unwrap();
-        let ids: Vec<_> = restored.flat_single_ids(None).collect();
+        let ids: Vec<_> = restored.iter().single_ids().collect();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].0, original);
         assert_eq!(*ids[0].1, 7);

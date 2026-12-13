@@ -15,6 +15,7 @@ use crate::value::{Failure, Local, Value};
 use futures_util::TryStreamExt;
 use futures_util::future::{AbortHandle, Abortable, Aborted};
 use js_sys::{Array, Float64Array, Function, RangeError, TypeError};
+use spatial_id::collection::{SpatialIdIter, SpatialIdRows};
 use spatial_id::query::merge_policy::{
     Average, KeepExisting, Max, Min, Overwrite, SaturatingSub, Sum,
 };
@@ -318,7 +319,10 @@ impl Query {
         query: &'a Inner<V, M>,
         targets: Vec<RangeId>,
         overlapping: bool,
-    ) -> QueryOutput<'a, V, M> {
+    ) -> SpatialIdIter<QueryOutput<'a, V, M>>
+    where
+        for<'b> QueryOutput<'b, V, M>: SpatialIdRows,
+    {
         if overlapping {
             query.get_overlapping(targets)
         } else {
@@ -530,22 +534,20 @@ impl Query {
     #[wasm_bindgen(js_name = toMap)]
     pub fn to_map(mut self) -> Result<SpatialIdMap, JsValue> {
         let node = self.single_sync()?;
-        let result = self.to_js(node).get(..).collect();
+        let result = self.to_js(node).get(..).flex_ids().collect();
         self.finish(result).map(SpatialIdMap)
     }
 
     #[wasm_bindgen(js_name = toSet)]
     pub fn to_set(mut self) -> Result<SpatialIdSet, JsValue> {
         let result = match self.single_sync()? {
-            QueryNode::Js(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
-            QueryNode::Int(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
+            QueryNode::Js(q) => q.get(..).flex_ids().map(|r| r.map(|(id, _)| id)).collect(),
+            QueryNode::Int(q) => q.get(..).flex_ids().map(|r| r.map(|(id, _)| id)).collect(),
         };
         self.finish(result).map(SpatialIdSet)
     }
 
     /// [`get`](Self::get) と同じだが、どちらの読み方の Query も評価できる。
-    ///
-    /// 非同期の評価は RangeId で返すので、同じ領域を表す FlexId に直して返す。
     ///
     /// `signal` が中断されると、`signal.reason` で reject する。
     #[wasm_bindgen(js_name = getAsync, unchecked_return_type = "[Float64Array, unknown[]]")]
@@ -561,20 +563,13 @@ impl Query {
             with_mode!(entry, n => {
                 let q = self.to_js(n);
                 Self::output(&q, targets, overlapping)
+                    .flex_ids()
                     .try_collect::<Vec<_>>()
                     .await
             })
         })
         .await?;
-        let entries = self.finish(result)?;
-        Ok(encode_entries(entries.into_iter().flat_map(
-            |(range, value): (RangeId, Value)| {
-                range
-                    .flex_ids()
-                    .map(move |flex| (flex, value.clone()))
-                    .collect::<Vec<_>>()
-            },
-        )))
+        Ok(encode_entries(self.finish(result)?.into_iter()))
     }
 
     #[wasm_bindgen(js_name = toMapAsync)]
@@ -587,6 +582,7 @@ impl Query {
             with_mode!(entry, n => {
                 let q = self.to_js(n);
                 Self::output(&q, vec![RangeId::WHOLE], false)
+                    .flex_ids()
                     .try_collect()
                     .await
             })
@@ -605,12 +601,14 @@ impl Query {
             with_mode!(entry, n => match n {
                 QueryNode::Js(q) => {
                     Self::output(&q, vec![RangeId::WHOLE], false)
+                        .flex_ids()
                         .map_ok(|(id, _)| id)
                         .try_collect()
                         .await
                 }
                 QueryNode::Int(q) => {
                     Self::output(&q, vec![RangeId::WHOLE], false)
+                        .flex_ids()
                         .map_ok(|(id, _)| id)
                         .try_collect()
                         .await
