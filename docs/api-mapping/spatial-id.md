@@ -24,9 +24,9 @@ Rust では `SpatialId` トレイトおよび標準トレイト、TypeScript で
 | 時間指定なし（全時間）か判定する | `time_is_whole()` | `timeIsWhole()` |
 | 時間指定を外して全時間に戻す | `time_cleared()` | `timeCleared()` |
 | 指定した Unix 時刻（秒）を含むか判定する | `time_contains(unix_seconds)` | `timeContains(unixSeconds)` |
-| F 方向に指定インデックス移動する | `move_f(by)` | — |
-| X 方向に指定インデックス移動する | `move_x(by)` | — |
-| Y 方向に指定インデックス移動する | `move_y(by)` | — |
+| F 方向に指定インデックス移動する | `shift_f(by)` | — |
+| X 方向に指定インデックス移動する | `shift_x(by)` | — |
+| Y 方向に指定インデックス移動する | `shift_y(by)` | — |
 | 空間3軸（F/X/Y）をまとめて移動する | `spatial_shift(df, dx, dy)` | — |
 | F 方向の長さ（m）を返す | `length_f_meters()` | — |
 | X 方向の長さ（m）を返す | `length_x_meters()` | — |

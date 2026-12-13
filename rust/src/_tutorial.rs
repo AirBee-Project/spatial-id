@@ -6,7 +6,7 @@
 #[doc = doc_image!("spatial_id_children", "rust/docs/tutorial/images/spatial_id_children.jpg")]
 #[doc = doc_image!("spatial_id_neighbors", "rust/docs/tutorial/images/spatial_id_neighbors.jpg")]
 #[doc = doc_image!("spatial_id_range", "rust/docs/tutorial/images/spatial_id_range.jpg")]
-#[doc = doc_image!("spatial_id_range_move", "rust/docs/tutorial/images/spatial_id_range_move.jpg")]
+#[doc = doc_image!("spatial_id_range_shift", "rust/docs/tutorial/images/spatial_id_range_shift.jpg")]
 pub mod _01_spatial_id {}
 
 #[doc = include_str!("../docs/tutorial/02_collection.md")]

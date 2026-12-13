@@ -18,24 +18,24 @@ pub trait SpatialId:
     private::Sealed + Into<RangeId> + Debug + Display + Clone + Copy + Eq + Hash + FromStr
 {
     /// F 方向に指定インデックスだけ移動する。
-    fn move_f(&mut self, by: i32) -> Result<(), Error>;
+    fn shift_f(&mut self, by: i32) -> Result<(), Error>;
 
     /// X 方向に指定インデックスだけ移動する。
     ///
     /// 経度（X）は地球を東西に循環するため、移動量は常に有効であり失敗しない。
-    fn move_x(&mut self, by: i32);
+    fn shift_x(&mut self, by: i32);
 
     /// Y 方向に指定インデックスだけ移動する。
-    fn move_y(&mut self, by: i32) -> Result<(), Error>;
+    fn shift_y(&mut self, by: i32) -> Result<(), Error>;
 
     /// 3 軸（F, X, Y）をまとめて移動する。
     ///
     /// 移動途中で失敗した場合は元の状態を保つ。
     fn spatial_shift(&mut self, df: i32, dx: i32, dy: i32) -> Result<(), Error> {
         let mut moved = *self;
-        moved.move_f(df)?;
-        moved.move_x(dx);
-        moved.move_y(dy)?;
+        moved.shift_f(df)?;
+        moved.shift_x(dx);
+        moved.shift_y(dy)?;
         *self = moved;
         Ok(())
     }

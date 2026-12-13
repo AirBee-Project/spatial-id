@@ -43,7 +43,7 @@ impl fmt::Display for FlexId {
 }
 
 impl SpatialId for FlexId {
-    fn move_f(&mut self, by: i32) -> Result<(), crate::Error> {
+    fn shift_f(&mut self, by: i32) -> Result<(), crate::Error> {
         let new = self.f_index.checked_add(by).ok_or_else(|| {
             Error::from(SpatialIdError::FOutOfRange {
                 f: if by >= 0 { i32::MAX } else { i32::MIN },
@@ -57,13 +57,13 @@ impl SpatialId for FlexId {
         Ok(())
     }
 
-    fn move_x(&mut self, by: i32) {
+    fn shift_x(&mut self, by: i32) {
         let max_len = self.x_zoomlevel.xy_max() as i64 + 1;
         let new = (self.x_index as i64 + by as i64).rem_euclid(max_len);
         self.x_index = new as u32;
     }
 
-    fn move_y(&mut self, by: i32) -> Result<(), crate::Error> {
+    fn shift_y(&mut self, by: i32) -> Result<(), crate::Error> {
         let new = if by >= 0 {
             self.y_index.checked_add(by as u32).ok_or_else(|| {
                 Error::from(SpatialIdError::YOutOfRange {
