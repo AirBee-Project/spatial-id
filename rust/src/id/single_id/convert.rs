@@ -1,4 +1,4 @@
-use crate::{FlexId, SingleId, time::span::TimeSegments};
+use crate::{Error, FlexId, RangeId, SingleId, SpatialIdError, time::span::TimeSegments};
 
 /// [`SingleId`] を FlexTree のノードアドレス（[`FlexId`]）へ展開するイテレータ。
 ///
@@ -46,5 +46,50 @@ impl SingleId {
 impl SingleId {
     pub fn single_ids(self) -> impl Iterator<Item = SingleId> {
         core::iter::once(self)
+    }
+}
+
+impl TryFrom<RangeId> for SingleId {
+    type Error = Error;
+
+    fn try_from(range: RangeId) -> Result<Self, Self::Error> {
+        Self::try_from(&range)
+    }
+}
+
+impl TryFrom<&RangeId> for SingleId {
+    type Error = Error;
+
+    fn try_from(range: &RangeId) -> Result<Self, Self::Error> {
+        let [f0, f1] = range.f();
+        let [x0, x1] = range.x();
+        let [y0, y1] = range.y();
+        let [t0, t1] = range.t();
+        if f0 == f1 && x0 == x1 && y0 == y1 && t0 == t1 {
+            let base = SingleId::new(range.z(), f0, x0, y0)?;
+            Ok(base.time_with_unchecked(range.i(), t0))
+        } else {
+            Err(SpatialIdError::NotSingle { target: "SingleId" }.into())
+        }
+    }
+}
+
+impl TryFrom<FlexId> for SingleId {
+    type Error = Error;
+
+    fn try_from(flex: FlexId) -> Result<Self, Self::Error> {
+        Self::try_from(&flex)
+    }
+}
+
+impl TryFrom<&FlexId> for SingleId {
+    type Error = Error;
+
+    fn try_from(flex: &FlexId) -> Result<Self, Self::Error> {
+        if flex.f_zoomlevel() == flex.x_zoomlevel() && flex.f_zoomlevel() == flex.y_zoomlevel() {
+            Self::try_from(RangeId::from(flex))
+        } else {
+            Err(SpatialIdError::NotSingle { target: "SingleId" }.into())
+        }
     }
 }

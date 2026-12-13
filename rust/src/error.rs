@@ -161,6 +161,9 @@ pub enum SpatialIdError {
 
     /// 祖先として渡された ID が、対象の ID を包含していないことを示す。
     NotAncestor,
+
+    /// 対象の空間ID型 1 つでは表せないことを示す（複数の要素への分解が必要）。
+    NotSingle { target: &'static str },
 }
 
 impl From<GeometryError> for Error {
@@ -398,6 +401,9 @@ impl fmt::Display for SpatialIdError {
             }
             SpatialIdError::NotAncestor => {
                 write!(f, "the given ancestor does not contain the target ID")
+            }
+            SpatialIdError::NotSingle { target } => {
+                write!(f, "cannot be represented as a single {target}")
             }
         }
     }
