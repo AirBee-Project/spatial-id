@@ -17,3 +17,7 @@ heck = "0.5"
 proc-macro2 = "1"
 quote = "1"
 syn = "2"
+
+[dev-dependencies]
+# README の例を doctest で動かす。バージョンを書かないので、公開するときには外れる
+spatial-id = { path = ".." }

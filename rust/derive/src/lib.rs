@@ -1,4 +1,4 @@
-//! [`spatial-id`](https://docs.rs/spatial-id) の derive マクロ。`spatial-id` から再公開したものを使う。
+#![doc = include_str!("../README.md")]
 
 use heck::{
     ToKebabCase, ToLowerCamelCase, ToShoutyKebabCase, ToShoutySnakeCase, ToSnakeCase,
