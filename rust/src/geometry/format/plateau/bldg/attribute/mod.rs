@@ -1,3 +1,4 @@
+mod area_classification_type;
 mod class;
 mod fireproof_structure_type;
 mod lod1_height_type;
@@ -6,6 +7,7 @@ mod structure_type;
 mod urban_plan_type;
 mod usage;
 
+pub use area_classification_type::AreaClassificationType;
 pub use class::BldgClass;
 pub use fireproof_structure_type::FireproofStructureType;
 pub use lod1_height_type::Lod1HeightType;
@@ -106,6 +108,15 @@ impl BldgAttribute {
     /// （生の値は [`Self::element`] から取得できる）。
     pub fn urban_plan_type(&self) -> Option<UrbanPlanType> {
         self.detail_attr("urbanPlanType")
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 区域区分（`uro:buildingDetailAttribute/uro:BuildingDetailAttribute/uro:areaClassificationType`）。
+    ///
+    /// 要素がない場合や [`AreaClassificationType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn area_classification_type(&self) -> Option<AreaClassificationType> {
+        self.detail_attr("areaClassificationType")
             .and_then(|t| t.parse().ok())
     }
 
