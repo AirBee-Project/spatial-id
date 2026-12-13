@@ -1,5 +1,6 @@
 //! 過去に不具合が出た交通の実データ（`assets/plateau/tran`）のスナップショット。
 
+use alloc::vec::Vec;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -7,7 +8,7 @@ use std::path::Path;
 use insta::glob;
 
 use super::super::test::{counts_snapshot, ids_snapshot};
-use super::{TranAttribute as Attribute, TranClass, TranFile, TranFunction};
+use super::{TranAttribute as Attribute, TranClass, TranFile, TranFunction, TranUsage};
 use crate::CoverSingleIds;
 
 const Z: u8 = 24;
@@ -19,6 +20,7 @@ struct TranAttribute<'a> {
     gml_id: Option<&'a str>,
     class: Option<TranClass>,
     function: Option<TranFunction>,
+    usages: Vec<TranUsage>,
 }
 
 fn typed(a: &Attribute) -> TranAttribute<'_> {
@@ -26,6 +28,7 @@ fn typed(a: &Attribute) -> TranAttribute<'_> {
         gml_id: a.gml_id(),
         class: a.class(),
         function: a.function(),
+        usages: a.usages().collect(),
     }
 }
 
