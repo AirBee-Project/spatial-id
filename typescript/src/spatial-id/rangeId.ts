@@ -277,7 +277,7 @@ export class RangeId extends SpatialIdBase {
   }
 
   /**
-   * 4 軸すべてがそれぞれ単一の 2 の冪乗区間に収まる場合に {@link FlexId} へ変換する。
+   * 空間 3 軸が単一の 2 分岐ブロック、時間軸が 1 つの `TimeSegment` に収まる場合に {@link FlexId} へ変換する。
    * 複数の {@link FlexId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
    */
   public toFlexId(): FlexId {

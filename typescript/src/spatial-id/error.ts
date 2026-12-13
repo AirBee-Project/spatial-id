@@ -58,7 +58,7 @@ export type SpatialIdErrorInfo =
       input: string;
     }
   | {
-      /** 対象の空間 ID 型 1 つで表せない（複数への分解が必要）。 */
+      /** 対象の空間ID型 1 つで表せない（複数への分解が必要）。 */
       kind: "NotSingle";
       /** 変換先の ID の型。 */
       target: "SingleId" | "FlexId";

@@ -29,7 +29,7 @@ FlexId -->|"F×X×Y"| SingleId
 - `impl From<SingleId> for RangeId` / `impl From<&SingleId> for RangeId`
 - `impl From<FlexId> for RangeId` / `impl From<&FlexId> for RangeId`
 
-`SingleId` は任意の秒数の時間間隔を持てる一方、`FlexId` は 2 の冪乗秒の 1 区間しか持てないため、`From<SingleId> for FlexId` は実装していない。1 つに収まる場合の変換には `TryFrom`、一般の変換には `SingleId::flex_ids` を使う。
+`SingleId` は任意の秒数の `Interval` を持てる一方、`FlexId` は 1 つの `TimeSegment` しか持てないため、`From<SingleId> for FlexId` は実装していない。1 つに収まる場合の変換には `TryFrom`、一般の変換には `SingleId::flex_ids` を使う。
 
 ### `TryFrom<T>`
 
@@ -38,11 +38,11 @@ FlexId -->|"F×X×Y"| SingleId
 - `impl TryFrom<RangeId> for SingleId` / `impl TryFrom<&RangeId> for SingleId`
   - `f`・`x`・`y`・`t` の各範囲がすべて幅 1 のときに成功する。
 - `impl TryFrom<FlexId> for SingleId` / `impl TryFrom<&FlexId> for SingleId`
-  - 空間 3 軸のズームレベルがすべて一致するときに成功する（時間は常に 1 区間）。
+  - 空間 3 軸のズームレベルがすべて一致するときに成功する（時間は常に 1 つの `TimeSegment`）。
 - `impl TryFrom<SingleId> for FlexId` / `impl TryFrom<&SingleId> for FlexId`
-  - 時間指定がない場合、または時間が単一の 2 の冪乗秒区間に収まるときに成功する。
+  - 時間指定がない場合、または時間が 1 つの `TimeSegment` に収まるときに成功する。
 - `impl TryFrom<RangeId> for FlexId` / `impl TryFrom<&RangeId> for FlexId`
-  - `F`・`X`・`Y`・`T` の 4 軸すべてがそれぞれ単一の 2 の冪乗区間に収まるときに成功する。
+  - 空間 3 軸がそれぞれ単一の 2 分岐ブロック、時間軸が 1 つの `TimeSegment` に収まるときに成功する。
 
 ### `SpatialId::single_ids` / `SpatialId::flex_ids`
 
@@ -51,11 +51,11 @@ FlexId -->|"F×X×Y"| SingleId
 - `RangeId::single_ids`
   - 共通ズームレベルで `F×X×Y×T` の全展開を行う。
 - `FlexId::single_ids`
-  - 空間 3 軸の最大ズームに合わせて `F×X×Y` の全展開を行う（時間は 1 区間のまま）。
+  - 空間 3 軸の最大ズームレベルに合わせて `F×X×Y` の全展開を行う（時間は 1 つの `TimeSegment` のまま）。
 - `SingleId::flex_ids`
-  - 空間部分は単一のまま、時間部分を 2 の冪乗秒の区間に分解して返す（時間指定がない場合、または 1 区間に収まる場合は 1 つ）。
+  - 空間部分は単一のまま、時間部分を `TimeSegment` に分解して返す（時間指定がない場合、または 1 つの `TimeSegment` に収まる場合は 1 つ）。
 - `RangeId::flex_ids`
-  - `F`・`X`・`Y`・`T` の 4 軸をそれぞれ最小個数の 2 の冪乗区間に分解した直積を返す。
+  - 空間 3 軸の 2 分岐ブロックと時間軸の `TimeSegment` の直積を返す。
 
 単一の要素を返すもの（出力は 1 つ）:
 

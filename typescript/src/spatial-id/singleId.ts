@@ -225,7 +225,7 @@ export class SingleId extends SpatialIdBase {
   }
 
   /**
-   * 時間が単一の 2 の冪乗秒区間に収まる場合に {@link FlexId} へ変換する。
+   * 時間が 1 つの `TimeSegment` に収まる場合に {@link FlexId} へ変換する。
    * 複数の {@link FlexId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
    */
   public toFlexId(): FlexId {
