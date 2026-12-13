@@ -43,8 +43,6 @@ const range = RangeId.create(24, [0, 3], [14900274, 14900277], [6602553, 6602555
 const temporal = SingleId.create(12, 0, 3638, 1614).timeWith(1800, 809712);
 ```
 
-Rust 版では時間を扱うかどうかを `temporal_id` feature で切り替えます。
-
 ## 図形から空間IDへの高精度な変換
 
 ![球と、それが覆う空間ID](https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/sphere_cover.jpg)
@@ -150,7 +148,6 @@ spatial-id = "0.1"
 
 - `std`（デフォルト）: 標準ライブラリを使う
 - `rayon`（デフォルト）: 並列実行
-- `temporal_id`（デフォルト）: 時空間ID。無効にすると空間IDのみ
 - `unstable`: PLATEAU の CityGML や基盤地図情報の数値標高モデルからの変換など、破壊的変更があり得る API
 - `random`: ランダムな空間IDの生成
 - `geojson`: GeoJSON からの変換（`std` と `unstable` も有効になる）

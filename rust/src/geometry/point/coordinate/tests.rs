@@ -1,6 +1,5 @@
 use crate::{Coordinate, Point, RangeId, SingleId, ZoomLevel};
 
-#[cfg(not(feature = "temporal_id"))]
 mod single_id {
     use super::*;
 

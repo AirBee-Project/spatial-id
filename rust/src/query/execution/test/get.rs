@@ -119,7 +119,6 @@ fn get_returns_only_existing_values() {
 /// 木の走査は `TimeSegment` の2分割境界で枝刈りするが、ターゲットの秒区間と `TimeSegment` 境界は一致するとは
 /// 限らないので、はみ出した葉が残りうる。最終フィルタ（[`FlexId::intersects_range`]）が
 /// 時間を見ていないと、同じFlexIdの**別時刻の値**がそのまま返ってしまう。
-#[cfg(feature = "temporal_id")]
 #[test]
 fn get_filters_by_time() {
     use crate::{Interval, SingleId, SpatialIdMap};

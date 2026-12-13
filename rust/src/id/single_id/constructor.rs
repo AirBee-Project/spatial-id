@@ -45,12 +45,9 @@ impl SingleId {
     ///
     /// 時間を付与したい場合は [`SingleId::time_with`] を組み合わせる:
     /// ```
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{SingleId, time::Interval};
     /// let id = SingleId::new(5, 3, 2, 10).unwrap().time_with(Interval::MINUTE, 3).unwrap();
     /// assert_eq!(id.to_string(), "5/3/2/10_60/3".to_string());
-    /// # }
     /// ```
     pub fn new(z: impl Into<u8>, f: i32, x: u32, y: u32) -> Result<SingleId, Error> {
         let zoom = ZoomLevel::new(z.into())?;
@@ -64,7 +61,6 @@ impl SingleId {
             x,
             y,
             i: Interval::WHOLE,
-            #[cfg(feature = "temporal_id")]
             t: 0,
         })
     }
@@ -102,7 +98,6 @@ impl SingleId {
             x,
             y,
             i: Interval::WHOLE,
-            #[cfg(feature = "temporal_id")]
             t: 0,
         }
     }

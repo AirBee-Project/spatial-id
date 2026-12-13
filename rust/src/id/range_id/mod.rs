@@ -38,7 +38,6 @@ pub struct RangeId {
     x: [u32; 2],
     y: [u32; 2],
     i: Interval,
-    #[cfg(feature = "temporal_id")]
     t: [u64; 2],
 }
 
@@ -50,7 +49,6 @@ impl RangeId {
         x: [0, 0],
         y: [0, 0],
         i: Interval::WHOLE,
-        #[cfg(feature = "temporal_id")]
         t: [0, 0],
     };
 
@@ -112,18 +110,8 @@ impl RangeId {
     }
 
     /// この [`RangeId`] の時間インデックス範囲 `[min, max]`（両端含む）を返す。
-    ///
-    /// `temporal_id` feature 無効時は常に `[0, 0]`（全時間を表す唯一の値）。
     pub fn t(&self) -> [u64; 2] {
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            [0, 0]
-        }
+        self.t
     }
 
     /// 時間を設定した新しい [`RangeId`] を返す（ビルダー形式）。
@@ -146,8 +134,6 @@ impl RangeId {
     ///
     /// ```
     /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{RangeId, time::Interval};
     /// let id = RangeId::new(4, [-3, 6], [8, 9], [5, 10]).unwrap()
     ///     .time_with(Interval::HOUR, [5, 8]).unwrap();
@@ -157,7 +143,6 @@ impl RangeId {
     /// let single = RangeId::new(4, [-3, 6], [8, 9], [5, 10]).unwrap()
     ///     .time_with(Interval::HOUR, 5).unwrap();
     /// assert_eq!(single.to_string(), "4/-3:6/8:9/5:10_3600/5");
-    /// # }
     /// ```
     pub fn time_with<I, T>(self, interval: I, t: T) -> Result<Self, Error>
     where
@@ -182,14 +167,11 @@ impl RangeId {
     ///
     /// ```
     /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{RangeId, time::Interval};
     /// let id = RangeId::new(4, 0, 0, 0).unwrap().time_with(Interval::HOUR, [0, 1]).unwrap();
     /// assert_eq!(id.time_relabel(1800).unwrap().t(), [0, 3]);
     /// // 2時間ぶんは1日単位では表せない。
     /// assert!(id.time_relabel(Interval::DAY).is_err());
-    /// # }
     /// ```
     pub fn time_relabel<I>(self, interval: I) -> Result<Self, Error>
     where
@@ -208,33 +190,18 @@ impl RangeId {
     /// 時間の指定を外し、全時間へ戻した新しい [`RangeId`] を返す。
     ///
     /// ```
-    /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{RangeId, SpatialId, time::Interval};
     /// let id = RangeId::new(4, 0, 0, 0).unwrap().time_with(Interval::HOUR, [0, 1]).unwrap();
     /// assert!(id.time_cleared().time_is_whole());
-    /// # }
     /// ```
     pub fn time_cleared(self) -> Self {
         self.time_with_unchecked(Interval::WHOLE, [0, 0])
     }
 
     /// 検証済みの `{i}` / `{t}` を書き込む。
-    fn time_with_unchecked(
-        #[cfg_attr(not(feature = "temporal_id"), allow(unused_mut))] mut self,
-        interval: Interval,
-        t: [u64; 2],
-    ) -> Self {
+    fn time_with_unchecked(mut self, interval: Interval, t: [u64; 2]) -> Self {
         self.i = interval;
-        // `temporal_id` 無効時に検証を通るのは全時間だけで、そのとき `t` は `[0, 0]` に
-        // しかならないので情報は落ちない。
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t = t;
-        }
-        #[cfg(not(feature = "temporal_id"))]
-        debug_assert_eq!(t, [0, 0], "temporal_id 無効時に t != [0,0] が検証を通った");
+        self.t = t;
         self
     }
 
@@ -412,7 +379,6 @@ impl RangeId {
             y,
 
             i: self.i,
-            #[cfg(feature = "temporal_id")]
             t: self.t,
         })
     }
@@ -499,7 +465,6 @@ impl RangeId {
             y,
 
             i: self.i,
-            #[cfg(feature = "temporal_id")]
             t: self.t,
         })
     }
