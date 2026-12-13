@@ -2,11 +2,13 @@ mod class;
 mod function;
 mod section_type;
 mod usage;
+mod width_type;
 
 pub use class::TranClass;
 pub use function::TranFunction;
 pub use section_type::RoadSectionType;
 pub use usage::TranUsage;
+pub use width_type::RoadWidthType;
 
 use super::super::Element;
 use super::super::parser::Attribute;
@@ -68,6 +70,15 @@ impl TranAttribute {
     /// （生の値は [`Self::element`] から取得できる）。
     pub fn section_type(&self) -> Option<RoadSectionType> {
         self.structure_attr("sectionType")
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 道路の幅員区分（`uro:roadStructureAttribute/uro:RoadStructureAttribute/uro:widthType`）。
+    ///
+    /// 要素がない場合や [`RoadWidthType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn width_type(&self) -> Option<RoadWidthType> {
+        self.structure_attr("widthType")
             .and_then(|t| t.parse().ok())
     }
 
