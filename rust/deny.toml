@@ -22,6 +22,9 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# spatial-id-derive は README の doctest のために spatial-id へ path で dev 依存する。
+# 互いに依存するのでバージョンを書くと公開できず、ワイルドカードになる
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
