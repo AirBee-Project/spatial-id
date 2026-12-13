@@ -3,6 +3,7 @@ mod fireproof_structure_type;
 mod lod1_height_type;
 mod roof_type;
 mod structure_type;
+mod urban_plan_type;
 mod usage;
 
 pub use class::BldgClass;
@@ -10,6 +11,7 @@ pub use fireproof_structure_type::FireproofStructureType;
 pub use lod1_height_type::Lod1HeightType;
 pub use roof_type::RoofType;
 pub use structure_type::BuildingStructureType;
+pub use urban_plan_type::UrbanPlanType;
 pub use usage::BldgUsage;
 
 use super::super::Element;
@@ -95,6 +97,15 @@ impl BldgAttribute {
     /// 明示されている場合に返る。
     pub fn fireproof_structure_type(&self) -> Option<FireproofStructureType> {
         self.detail_attr("fireproofStructureType")
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 都市計画区域の区分（`uro:buildingDetailAttribute/uro:BuildingDetailAttribute/uro:urbanPlanType`）。
+    ///
+    /// 要素がない場合や [`UrbanPlanType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn urban_plan_type(&self) -> Option<UrbanPlanType> {
+        self.detail_attr("urbanPlanType")
             .and_then(|t| t.parse().ok())
     }
 
