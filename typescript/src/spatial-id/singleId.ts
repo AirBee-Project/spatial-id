@@ -219,6 +219,24 @@ export class SingleId extends SpatialIdBase {
     ]);
   }
 
+  /** {@link SingleId} 自身を返す。 */
+  public toSingleId(): SingleId {
+    return this;
+  }
+
+  /**
+   * 時間が 1 つの `TimeSegment` に収まる場合に {@link FlexId} へ変換する。
+   * 複数の {@link FlexId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toFlexId(): FlexId {
+    const iter = this.flexIds();
+    const first = iter.next();
+    if (!first.done && iter.next().done) {
+      return first.value;
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "FlexId" });
+  }
+
   /** すべての値が等しい {@link SingleId} かを判定する。 */
   public equals(other: SpatialId): boolean {
     return (

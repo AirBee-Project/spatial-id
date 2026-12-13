@@ -281,6 +281,22 @@ export class FlexId extends SpatialIdBase {
     );
   }
 
+  /**
+   * 空間 3 軸のズームレベルがすべて一致する場合に {@link SingleId} へ変換する。
+   * 複数の {@link SingleId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toSingleId(): SingleId {
+    if (this.fZoom === this.xZoom && this.fZoom === this.yZoom) {
+      return this.toRangeId().toSingleId();
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "SingleId" });
+  }
+
+  /** {@link FlexId} 自身を返す。 */
+  public toFlexId(): FlexId {
+    return this;
+  }
+
   /** すべての値が等しい {@link FlexId} かを判定する。 */
   public equals(other: SpatialId): boolean {
     return (
