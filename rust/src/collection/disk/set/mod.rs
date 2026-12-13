@@ -1,4 +1,4 @@
-use crate::collection::{SpatialIdIter, disk::IoStats, disk::core::FlexTreeCore};
+use crate::collection::{SpatialIdIter, ValueType, disk::IoStats, disk::core::FlexTreeCore};
 use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
 use core::iter::FusedIterator;
 use std::path::Path;
@@ -16,7 +16,7 @@ impl SpatialIdSet {
     /// ファイルを開く。存在しなければ空のファイルを作る。
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         Ok(Self {
-            inner: FlexTreeCore::open(path).await?,
+            inner: FlexTreeCore::open(path, ValueType::Empty).await?,
         })
     }
 

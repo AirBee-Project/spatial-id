@@ -1,6 +1,6 @@
-use super::{Page, PageId};
+use super::{Page, PageId, ValueType};
 use crate::StorageError;
-use alloc::boxed::Box;
+use alloc::{boxed::Box, string::String, vec::Vec};
 use zerocopy::byteorder::{BigEndian, U16, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
@@ -17,10 +17,12 @@ pub(crate) struct MetaPage {
     generation: U64<BigEndian>,
     /// [`FlexId::ROOTS`](crate::FlexId::ROOTS) の各領域のルートのページ番号。0 はメタページの位置でルートには使われないので、ルートがないことを表す。
     roots: [U64<BigEndian>; 2],
-    /// [`value_type`](Self::value_type) のバイト長。
-    value_type_len: u8,
-    /// [`DiskValue::type_name`] の UTF-8。`value_type_len` バイトより後ろは 0 で埋める。
-    value_type: [u8; 255],
+    /// ファイルを作ったときの [`ValueType`] の番号。
+    value_type: u8,
+    /// [`ValueType::Enum`] のバリアントの数。ほかの値の型では 0。
+    variant_count: U16<BigEndian>,
+    /// [`ValueType::Enum`] のバリアントの名前を、番号の順に「長さ 1 バイト + UTF-8」で並べる。残りは 0 で埋める。
+    variants: [u8; MetaPage::VARIANTS_LEN],
 }
 
 impl MetaPage {
@@ -30,35 +32,59 @@ impl MetaPage {
     const MAGIC: [u8; 4] = *b"SPID";
 
     /// 形式を変えたら上げる。違うバージョンのファイルは開かない。
-    const VERSION: u16 = 1;
+    const VERSION: u16 = 2;
 
-    /// 値の型の名前 `value_type` が 255 バイトを超えると [`StorageError::Incompatible`] を返す。
+    /// バリアントの名前を並べる欄のバイト長。
+    const VARIANTS_LEN: usize = 4000;
+
+    /// 値の型 `value_type` のバリアントが 256 個を超えるか、名前が重複するか欄に収まらなければ [`StorageError::Incompatible`] を返す。
     pub(crate) fn new(
         generation: u64,
         roots: [Option<PageId>; 2],
-        value_type: &str,
+        value_type: &ValueType,
     ) -> Result<Self, StorageError> {
-        let name = value_type.as_bytes();
-        let value_type_len = u8::try_from(name.len()).map_err(|_| StorageError::Incompatible)?;
-        let mut padded = [0; 255];
-        padded[..name.len()].copy_from_slice(name);
+        let names: &[String] = match value_type {
+            ValueType::Enum(names) => names,
+            _ => &[],
+        };
+        // 名前で値を返す言語では、重複した名前のバリアントを区別できない
+        let duplicated = names
+            .iter()
+            .enumerate()
+            .any(|(i, name)| names[..i].contains(name));
+        if names.len() > 1 << u8::BITS || duplicated {
+            return Err(StorageError::Incompatible);
+        }
+        let mut variants = [0; Self::VARIANTS_LEN];
+        let mut rest = &mut variants[..];
+        for name in names {
+            let len = u8::try_from(name.len()).map_err(|_| StorageError::Incompatible)?;
+            let (head, tail) = rest
+                .split_at_mut_checked(1 + name.len())
+                .ok_or(StorageError::Incompatible)?;
+            head[0] = len;
+            head[1..].copy_from_slice(name.as_bytes());
+            rest = tail;
+        }
         Ok(MetaPage {
             magic: Self::MAGIC,
             version: U16::new(Self::VERSION),
             generation: U64::new(generation),
             roots: roots.map(|root| U64::new(root.map_or(0, |page_id| page_id.0))),
-            value_type_len,
-            value_type: padded,
+            value_type: value_type.code(),
+            variant_count: U16::new(names.len() as u16),
+            variants,
         })
     }
 
     /// 読み出したメタページ `pages` のうち、チェックサムが合い世代が最も大きいもの。
     ///
     /// どれもチェックサムが合わなければ [`None`]。disk 形式のファイルでなければ [`StorageError::Corrupt`]、
-    /// 形式のバージョンか値の型が `value_type` と違えば [`StorageError::Incompatible`] を返す。
+    /// 形式のバージョンが違えば [`StorageError::Incompatible`]、
+    /// 値の型が `value_type` と違えば [`StorageError::ValueTypeMismatch`] を返す。
     pub(crate) fn latest<'a>(
         pages: &'a [Box<Page>],
-        value_type: &str,
+        value_type: &ValueType,
     ) -> Result<Option<&'a Self>, StorageError> {
         let Some(latest) = pages
             .iter()
@@ -70,18 +96,34 @@ impl MetaPage {
         if latest.magic != Self::MAGIC {
             return Err(StorageError::Corrupt);
         }
-        if latest.version.get() != Self::VERSION || latest.value_type()? != value_type {
+        if latest.version.get() != Self::VERSION {
             return Err(StorageError::Incompatible);
+        }
+        let found = latest.value_type()?;
+        if found != *value_type {
+            return Err(StorageError::ValueTypeMismatch {
+                expected: value_type.clone(),
+                found,
+            });
         }
         Ok(Some(latest))
     }
 
-    /// ファイルを作ったときの値の型の名前。
-    pub(crate) fn value_type(&self) -> Result<&str, StorageError> {
-        self.value_type
-            .get(..usize::from(self.value_type_len))
-            .and_then(|name| core::str::from_utf8(name).ok())
-            .ok_or(StorageError::Corrupt)
+    /// ファイルを作ったときの値の型。
+    pub(crate) fn value_type(&self) -> Result<ValueType, StorageError> {
+        let count = usize::from(self.variant_count.get());
+        let mut rest = &self.variants[..];
+        let mut names = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (&len, tail) = rest.split_first().ok_or(StorageError::Corrupt)?;
+            let (name, tail) = tail
+                .split_at_checked(usize::from(len))
+                .ok_or(StorageError::Corrupt)?;
+            let name = core::str::from_utf8(name).map_err(|_| StorageError::Corrupt)?;
+            names.push(name.into());
+            rest = tail;
+        }
+        ValueType::from_code(self.value_type, names).ok_or(StorageError::Corrupt)
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -112,5 +154,45 @@ impl PageId {
         } else {
             Ok(self)
         }
+    }
+}
+
+impl ValueType {
+    /// メタページに書く番号。
+    fn code(&self) -> u8 {
+        match self {
+            ValueType::Empty => 0,
+            ValueType::Boolean => 1,
+            ValueType::Uint8 => 2,
+            ValueType::Uint16 => 3,
+            ValueType::Uint32 => 4,
+            ValueType::Uint64 => 5,
+            ValueType::Int8 => 6,
+            ValueType::Int16 => 7,
+            ValueType::Int32 => 8,
+            ValueType::Int64 => 9,
+            ValueType::String => 10,
+            ValueType::Enum(_) => 11,
+        }
+    }
+
+    /// [`code`](Self::code) の逆。列挙型でないのにバリアントがあるか、知らない番号なら [`None`]。
+    fn from_code(code: u8, variants: Vec<String>) -> Option<Self> {
+        let value_type = match code {
+            0 => ValueType::Empty,
+            1 => ValueType::Boolean,
+            2 => ValueType::Uint8,
+            3 => ValueType::Uint16,
+            4 => ValueType::Uint32,
+            5 => ValueType::Uint64,
+            6 => ValueType::Int8,
+            7 => ValueType::Int16,
+            8 => ValueType::Int32,
+            9 => ValueType::Int64,
+            10 => ValueType::String,
+            11 => return Some(ValueType::Enum(variants)),
+            _ => return None,
+        };
+        variants.is_empty().then_some(value_type)
     }
 }

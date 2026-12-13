@@ -140,6 +140,7 @@ export interface WasmBackend {
   readonly SpatialIdSet: (new () => RawSet) & { fromMap(map: RawMap): RawSet };
   readonly HttpSpatialIdMap: {
     open(url: string, valueType: string): Promise<RawHttpMap>;
+    openEnum(url: string, variants: string[]): Promise<RawHttpMap>;
   };
   readonly HttpSpatialIdSet: { open(url: string): Promise<RawHttpSet> };
   readonly geometryLineCoverSingleIds: (

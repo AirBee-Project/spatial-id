@@ -1,5 +1,5 @@
 use crate::collection::format::{
-    DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId,
+    DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueType,
 };
 use crate::collection::time_reconstruct;
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
@@ -37,7 +37,12 @@ impl<V: DiskValue> RemoteTree<V> {
             .clone()
     }
 
-    pub(super) async fn open(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
+    /// 値の型が `value_type` のファイルを開く。
+    pub(super) async fn open(
+        client: Client,
+        url: impl IntoUrl,
+        value_type: &ValueType,
+    ) -> Result<Self, Error> {
         let url = url.into_url().map_err(StorageError::from)?;
         let response = client
             .get(url.clone())
@@ -61,7 +66,7 @@ impl<V: DiskValue> RemoteTree<V> {
             .take(MetaPage::PAGE_IDS.len())
             .map(Page::from_bytes)
             .collect();
-        let roots = MetaPage::latest(&meta_pages, &V::type_name())?
+        let roots = MetaPage::latest(&meta_pages, value_type)?
             .ok_or(StorageError::Corrupt)?
             .roots()?;
         Ok(RemoteTree {

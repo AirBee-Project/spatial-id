@@ -1,4 +1,5 @@
 use super::TempFile;
+use crate::collection::ValueType;
 use crate::collection::disk::{SpatialIdMap as DiskMap, SpatialIdSet as DiskSet};
 use crate::{Error, SingleId, StorageError};
 
@@ -19,7 +20,10 @@ async fn rejects_locked_file_and_map_file() {
 
     assert!(matches!(
         DiskSet::open(&map_file.0).await,
-        Err(Error::Storage(StorageError::Incompatible))
+        Err(Error::Storage(StorageError::ValueTypeMismatch {
+            expected: ValueType::Empty,
+            found: ValueType::Uint8,
+        }))
     ));
 }
 

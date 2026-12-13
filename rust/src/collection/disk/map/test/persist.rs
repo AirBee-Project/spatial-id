@@ -1,4 +1,5 @@
 use super::{TempFile, entries, mem_entries};
+use crate::collection::{DiskEnum, ValueType};
 use crate::collection::{disk::SpatialIdMap as DiskMap, mem::SpatialIdMap as MemMap};
 use crate::{Error, SingleId, StorageError};
 
@@ -61,7 +62,7 @@ async fn stats_count_io_and_file_size_until_compact() {
     assert_eq!(std::fs::metadata(&file.0).unwrap().len(), compacted);
 }
 
-/// 別の値の型で作ったファイルは Incompatible で開けない。
+/// 別の値の型で作ったファイルは ValueTypeMismatch で開けない。
 #[compio::test]
 async fn rejects_file_of_other_value_type() {
     let file = TempFile::new();
@@ -74,7 +75,60 @@ async fn rejects_file_of_other_value_type() {
 
     assert!(matches!(
         DiskMap::<u64>::open(&file.0).await,
-        Err(Error::Storage(StorageError::Incompatible))
+        Err(Error::Storage(StorageError::ValueTypeMismatch {
+            expected: ValueType::Uint64,
+            found: ValueType::String,
+        }))
+    ));
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Risk {
+    Low,
+    High,
+}
+
+impl DiskEnum for Risk {
+    const VARIANTS: &'static [(Self, &'static str)] = &[(Risk::Low, "low"), (Risk::High, "high")];
+}
+
+/// バリアントの並びだけが違う列挙型。
+#[derive(Debug, Clone, PartialEq)]
+enum ReorderedRisk {
+    High,
+    Low,
+}
+
+impl DiskEnum for ReorderedRisk {
+    const VARIANTS: &'static [(Self, &'static str)] =
+        &[(ReorderedRisk::High, "high"), (ReorderedRisk::Low, "low")];
+}
+
+/// 列挙型の値は開き直しても同じバリアントで読め、バリアントの並びが違う型では開けない。
+#[compio::test]
+async fn enum_roundtrip_and_rejects_other_variants() {
+    let file = TempFile::new();
+    let a = SingleId::new(12, 0, 10, 20).unwrap();
+    let b = SingleId::new(12, 0, 11, 20).unwrap();
+    let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    disk.insert(a, Risk::High).await.unwrap();
+    disk.insert(b, Risk::Low).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+
+    let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<Risk>::new();
+    expected.insert(a, Risk::High);
+    expected.insert(b, Risk::Low);
+    assert_eq!(entries(&disk), mem_entries(&expected));
+    disk.close().await.unwrap();
+
+    assert!(matches!(
+        DiskMap::<ReorderedRisk>::open(&file.0).await,
+        Err(Error::Storage(StorageError::ValueTypeMismatch {
+            expected: ValueType::Enum(e),
+            found: ValueType::Enum(f),
+        })) if e == ["high", "low"] && f == ["low", "high"]
     ));
 }
 

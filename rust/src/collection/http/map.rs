@@ -1,9 +1,9 @@
 use super::set::SpatialIdSet;
 use super::tree::RemoteTree;
-use crate::collection::{SpatialIdIter, format::DiskValue};
+use crate::collection::{SpatialIdIter, ValueType, format::DiskValue};
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
 use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
-use alloc::vec;
+use alloc::{string::String, vec, vec::Vec};
 use core::iter::FusedIterator;
 use reqwest::{Client, IntoUrl};
 
@@ -17,6 +17,25 @@ impl From<SpatialIdSet> for SpatialIdMap<()> {
     /// [`SpatialIdSet`] を [`SpatialIdMap<()>`] へ変換する。
     fn from(set: SpatialIdSet) -> Self {
         Self { inner: set.inner }
+    }
+}
+
+impl SpatialIdMap<u8> {
+    /// バリアントの名前が `variants` のファイルを開き、値をバリアントの番号で読む。
+    /// [`DiskEnum`](super::DiskEnum) を実装した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
+    pub async fn open_enum(url: impl IntoUrl, variants: Vec<String>) -> Result<Self, Error> {
+        Self::open_enum_with_client(RemoteTree::<u8>::shared_client()?, url, variants).await
+    }
+
+    /// [`open_enum`](Self::open_enum) と同じだが、`client` で読む。
+    pub async fn open_enum_with_client(
+        client: Client,
+        url: impl IntoUrl,
+        variants: Vec<String>,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            inner: RemoteTree::open(client, url, &ValueType::Enum(variants)).await?,
+        })
     }
 }
 
@@ -34,7 +53,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
     /// [`open`](Self::open) と同じだが、`client` で読む。
     pub async fn open_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
         Ok(Self {
-            inner: RemoteTree::open(client, url).await?,
+            inner: RemoteTree::open(client, url, &V::value_type()).await?,
         })
     }
 

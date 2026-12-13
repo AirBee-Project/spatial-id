@@ -10,40 +10,52 @@ use js_sys::{Array, Float64Array, Promise, RangeError, TypeError};
 use spatial_id::collection::{SpatialIdIter, http};
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
-use spatial_id::{FlexId, RangeId};
+use spatial_id::{FlexId, RangeId, StorageError};
+use std::marker::PhantomData;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
 
-/// ファイルに記録できる値のうち、JS のプリミティブで表せる型。
-trait Primitive: http::DiskValue + SafeValue + Sized + 'static {
-    fn into_value(self) -> Result<Value, JsValue>;
+/// ファイルの値を JS の値に直す方法。値の型を開くときにしか決められないので、値として持つ。
+trait Decode: Send + Sync + 'static {
+    /// ファイルから読む Rust の型。
+    type Disk: http::DiskValue + SafeValue + 'static;
+
+    fn to_value(&self, value: Self::Disk) -> Result<Value, JsValue>;
 
     /// 値を JS の Query の値の型に直す。整数は数値の演算に使えるよう `i64` で持つ。
-    fn into_node(query: Inner<Self, ReadAsync>, failure: &Failure) -> QueryNode<ReadAsync>;
+    fn to_node(
+        &self,
+        query: Inner<Self::Disk, ReadAsync>,
+        failure: &Failure,
+    ) -> QueryNode<ReadAsync>;
 
     /// `[ID の数値列, 値の配列]` を返す。
     fn encode_entries(
-        entries: impl Iterator<Item = (impl Encode, Self)>,
+        &self,
+        entries: impl Iterator<Item = (impl Encode, Self::Disk)>,
     ) -> Result<Array, JsValue> {
         let entries = entries
-            .map(|(id, value)| Ok((id, value.into_value()?)))
+            .map(|(id, value)| Ok((id, self.to_value(value)?)))
             .collect::<Result<Vec<_>, JsValue>>()?;
         Ok(encode_entries(entries.into_iter()))
     }
 }
 
-macro_rules! integer_primitive {
+// JS のプリミティブで表せる型は、型だけで直し方が決まる
+macro_rules! integer_decode {
     ($($t:ty),*) => {$(
-        impl Primitive for $t {
-            fn into_value(self) -> Result<Value, JsValue> {
-                i64::try_from(self)
+        impl Decode for PhantomData<$t> {
+            type Disk = $t;
+
+            fn to_value(&self, value: $t) -> Result<Value, JsValue> {
+                i64::try_from(value)
                     .ok()
                     .and_then(Value::int)
                     .ok_or_else(|| RangeError::new("a value exceeds the safe integer range").into())
             }
 
-            fn into_node(query: Inner<Self, ReadAsync>, failure: &Failure) -> QueryNode<ReadAsync> {
+            fn to_node(&self, query: Inner<$t, ReadAsync>, failure: &Failure) -> QueryNode<ReadAsync> {
                 let failure = failure.clone();
                 QueryNode::Int(query.try_filter_map(move |_, v: $t| {
                     i64::try_from(v).map(Some).map_err(|_| {
@@ -55,51 +67,92 @@ macro_rules! integer_primitive {
     )*};
 }
 
-integer_primitive!(u8, u16, u32, u64, i8, i16, i32, i64);
+integer_decode!(u8, u16, u32, u64, i8, i16, i32, i64);
 
-impl Primitive for () {
-    fn into_value(self) -> Result<Value, JsValue> {
+impl Decode for PhantomData<()> {
+    type Disk = ();
+
+    fn to_value(&self, (): ()) -> Result<Value, JsValue> {
         Ok(Value::Empty)
     }
 
-    fn into_node(query: Inner<Self, ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
+    fn to_node(&self, query: Inner<(), ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
         QueryNode::Js(query.map_values(|()| Value::Empty))
     }
 }
 
-impl Primitive for bool {
-    fn into_value(self) -> Result<Value, JsValue> {
-        Ok(Value::Bool(self))
+impl Decode for PhantomData<bool> {
+    type Disk = bool;
+
+    fn to_value(&self, value: bool) -> Result<Value, JsValue> {
+        Ok(Value::Bool(value))
     }
 
-    fn into_node(query: Inner<Self, ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
+    fn to_node(&self, query: Inner<bool, ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
         QueryNode::Js(query.map_values(Value::Bool))
     }
 }
 
-impl Primitive for String {
-    fn into_value(self) -> Result<Value, JsValue> {
-        Ok(Value::String(Arc::from(self)))
+impl Decode for PhantomData<String> {
+    type Disk = String;
+
+    fn to_value(&self, value: String) -> Result<Value, JsValue> {
+        Ok(Value::String(Arc::from(value)))
     }
 
-    fn into_node(query: Inner<Self, ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
+    fn to_node(&self, query: Inner<String, ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
         QueryNode::Js(query.map_values(|s| Value::String(Arc::from(s))))
     }
 }
 
-/// 開いたコレクションを、JS 側のオブジェクトと共有したまま Query の入力にする。
-struct Shared<S>(Arc<S>);
+/// 列挙型のバリアントの名前を番号の順に並べたもの。番号で読んだ値を名前の文字列に直す。
+#[derive(Clone)]
+struct EnumNames(Arc<[Arc<str>]>);
 
-impl<S: Source> Source for Shared<S> {
-    type Value = S::Value;
-    type Mode = S::Mode;
-
-    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, S::Value> {
-        self.0.read_async(targets)
+impl EnumNames {
+    /// 番号 `index` の名前。一覧より大きい番号はファイルが壊れているのでエラーにする。
+    fn name(&self, index: u8) -> Result<Value, JsValue> {
+        self.0
+            .get(usize::from(index))
+            .map(|name| Value::String(name.clone()))
+            .ok_or_else(|| to_js_error(StorageError::Corrupt.into()).into())
     }
 }
 
-/// 値の型を消した [`http::SpatialIdMap`]。値の型はファイルを開くときにしか決まらない。
+impl Decode for EnumNames {
+    type Disk = u8;
+
+    fn to_value(&self, index: u8) -> Result<Value, JsValue> {
+        self.name(index)
+    }
+
+    fn to_node(&self, query: Inner<u8, ReadAsync>, failure: &Failure) -> QueryNode<ReadAsync> {
+        let (names, failure) = (self.clone(), failure.clone());
+        QueryNode::Js(query.try_filter_map(move |_, index| {
+            names.name(index).map(Some).map_err(|e| failure.fail(e))
+        }))
+    }
+}
+
+/// 開いた [`http::SpatialIdMap`] と、その値の直し方。
+struct Remote<D: Decode> {
+    map: http::SpatialIdMap<D::Disk>,
+    decode: D,
+}
+
+/// 開いたコレクションを、JS 側のオブジェクトと共有したまま Query の入力にする。
+struct Shared<D: Decode>(Arc<Remote<D>>);
+
+impl<D: Decode> Source for Shared<D> {
+    type Value = D::Disk;
+    type Mode = ReadAsync;
+
+    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, D::Disk> {
+        self.0.map.read_async(targets)
+    }
+}
+
+/// 値の型を消した [`Remote`]。値の型はファイルを開くときにしか決まらない。
 ///
 /// 返す Future が `'static` になるよう、`Arc` で受け取る。
 trait RemoteMap {
@@ -122,7 +175,7 @@ trait RemoteMap {
     fn node(self: Arc<Self>, failure: &Failure) -> QueryNode<ReadAsync>;
 }
 
-impl<V: Primitive> RemoteMap for http::SpatialIdMap<V> {
+impl<D: Decode> RemoteMap for Remote<D> {
     fn fetch(
         self: Arc<Self>,
         id: RangeId,
@@ -130,12 +183,12 @@ impl<V: Primitive> RemoteMap for http::SpatialIdMap<V> {
     ) -> LocalBoxFuture<'static, Result<Array, JsValue>> {
         async move {
             let found = if overlapping {
-                self.get_overlapping(id).await
+                self.map.get_overlapping(id).await
             } else {
-                self.get(id).await
+                self.map.get(id).await
             }
             .map_err(to_js_error)?;
-            V::encode_entries(found.flex_ids())
+            self.decode.encode_entries(found.flex_ids())
         }
         .boxed_local()
     }
@@ -148,28 +201,27 @@ impl<V: Primitive> RemoteMap for http::SpatialIdMap<V> {
         async move {
             let intervals = intervals.as_ref();
             if flat {
-                V::encode_entries(self.flat_single_ids(intervals).await.map_err(to_js_error)?)
+                let ids = self.map.flat_single_ids(intervals).await;
+                self.decode.encode_entries(ids.map_err(to_js_error)?)
             } else {
-                V::encode_entries(
-                    self.reconstructed_time_ranges(intervals)
-                        .await
-                        .map_err(to_js_error)?,
-                )
+                let ranges = self.map.reconstructed_time_ranges(intervals).await;
+                self.decode.encode_entries(ranges.map_err(to_js_error)?)
             }
         }
         .boxed_local()
     }
 
     fn fetch_count(self: Arc<Self>) -> LocalBoxFuture<'static, Result<usize, JsValue>> {
-        async move { Ok(self.count().await.map_err(to_js_error)?) }.boxed_local()
+        async move { Ok(self.map.count().await.map_err(to_js_error)?) }.boxed_local()
     }
 
     fn is_empty(&self) -> bool {
-        http::SpatialIdMap::is_empty(self)
+        self.map.is_empty()
     }
 
     fn node(self: Arc<Self>, failure: &Failure) -> QueryNode<ReadAsync> {
-        V::into_node(Shared(self).query(), failure)
+        let query = Shared(self.clone()).query();
+        self.decode.to_node(query, failure)
     }
 }
 
@@ -202,11 +254,16 @@ impl HttpSpatialIdMap {
 impl HttpSpatialIdMap {
     /// `valueType` はファイルに記録した値の型名（`empty`、`uint8`〜`uint64`、`int8`〜`int64`、`boolean`、`string`）。
     pub async fn open(url: String, value_type: String) -> Result<HttpSpatialIdMap, JsValue> {
-        async fn open<V: Primitive>(url: String) -> Result<Arc<dyn RemoteMap>, JsValue> {
-            let map = http::SpatialIdMap::<V>::open(url)
-                .await
-                .map_err(to_js_error)?;
-            Ok(Arc::new(map))
+        async fn open<V>(url: String) -> Result<Arc<dyn RemoteMap>, JsValue>
+        where
+            V: http::DiskValue + SafeValue + 'static,
+            PhantomData<V>: Decode<Disk = V>,
+        {
+            let map = http::SpatialIdMap::open(url).await.map_err(to_js_error)?;
+            Ok(Arc::new(Remote {
+                map,
+                decode: PhantomData::<V>,
+            }))
         }
         let inner = match value_type.as_str() {
             "empty" => open::<()>(url).await,
@@ -223,6 +280,25 @@ impl HttpSpatialIdMap {
             _ => Err(TypeError::new(&format!("unknown value type: {value_type}")).into()),
         }?;
         Ok(Self(inner))
+    }
+
+    /// バリアントの名前が `variants` のファイルを開き、値をバリアントの名前の文字列で返す。
+    #[wasm_bindgen(js_name = openEnum)]
+    pub async fn open_enum(
+        url: String,
+        variants: Vec<String>,
+    ) -> Result<HttpSpatialIdMap, JsValue> {
+        let names = variants
+            .iter()
+            .map(|name| Arc::from(name.as_str()))
+            .collect();
+        let map = http::SpatialIdMap::open_enum(url, variants)
+            .await
+            .map_err(to_js_error)?;
+        Ok(Self(Arc::new(Remote {
+            map,
+            decode: EnumNames(names),
+        })))
     }
 
     #[wasm_bindgen(unchecked_return_type = "Promise<[Float64Array, unknown[]]>")]

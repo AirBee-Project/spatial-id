@@ -7,4 +7,4 @@ mod set;
 
 pub use self::{core::Iter, io::IoStats};
 pub use self::{map::SpatialIdMap, set::SpatialIdSet};
-pub use crate::collection::format::DiskValue;
+pub use crate::collection::{DiskEnum, DiskValue, ValueType};

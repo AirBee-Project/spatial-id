@@ -1,8 +1,8 @@
-use crate::collection::SpatialIdIter;
 use crate::collection::disk::{IoStats, core::FlexTreeCore, core::Iter};
 use crate::collection::format::{DiskValue, EncodedValue};
+use crate::collection::{SpatialIdIter, ValueType};
 use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
-use alloc::vec;
+use alloc::{string::String, vec, vec::Vec};
 use core::iter::FusedIterator;
 use std::path::Path;
 
@@ -15,6 +15,16 @@ pub struct SpatialIdMap<V> {
     pub(in crate::collection::disk) inner: FlexTreeCore<V>,
 }
 
+impl SpatialIdMap<u8> {
+    /// バリアントの名前が `variants` のファイルを開き、値をバリアントの番号で読み書きする。存在しなければ空のファイルを作る。
+    /// [`DiskEnum`](super::DiskEnum) を実装した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
+    pub async fn open_enum(path: impl AsRef<Path>, variants: Vec<String>) -> Result<Self, Error> {
+        Ok(Self {
+            inner: FlexTreeCore::open(path, ValueType::Enum(variants)).await?,
+        })
+    }
+}
+
 impl<V: DiskValue> SpatialIdMap<V> {
     /// [`DiskValue::encode`] が返せるバイト列の最大長。超える値を書き込むと [`StorageError::ValueTooLarge`](crate::StorageError::ValueTooLarge) になる。
     pub const MAX_VALUE_LEN: usize = EncodedValue::MAX_LEN;
@@ -22,7 +32,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
     /// ファイルを開く。存在しなければ空のファイルを作る。
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         Ok(Self {
-            inner: FlexTreeCore::open(path).await?,
+            inner: FlexTreeCore::open(path, V::value_type()).await?,
         })
     }
 

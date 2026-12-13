@@ -6,13 +6,13 @@ mod overlay;
 pub use self::iter::Iter;
 use self::{edit::Op, overlay::Overlay};
 use crate::collection::disk::{IoStats, io::PagedFile};
-use crate::collection::format::{DiskValue, EncodedValue, Leaves, MetaPage};
+use crate::collection::format::{DiskValue, EncodedValue, Leaves, MetaPage, ValueType};
 use crate::collection::format::{Node, NodePage, Page, PageId};
 use crate::collection::{mem, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::{AllowedIntervals, Error, FlexId, StorageError};
 use crate::{RangeId, SingleId, ZoomLevel};
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::task::{Context, Poll, Waker};
 use core::{future, marker::PhantomData, pin::pin};
 use std::collections::{HashMap, HashSet};
@@ -36,8 +36,8 @@ pub(crate) struct FlexTreeCore<V> {
     /// 次に変更するときに [`roots`](Self::roots) にして、[`buffer`](Self::buffer) を空にする。
     // 読み出しは &self なので Mutex に入れる。中で待たないので、std の Mutex でよい
     applied: Mutex<Option<[Option<PageId>; 2]>>,
-    /// [`DiskValue::type_name`]。
-    value_type: String,
+    /// ファイルに記録する値の型。
+    value_type: ValueType,
     value: PhantomData<fn() -> V>,
 }
 
@@ -45,7 +45,8 @@ impl<V: DiskValue> FlexTreeCore<V> {
     /// [`buffer`](Self::buffer) にためる、値を持つ [`FlexId`] の数の上限。
     const BUFFER_CAPACITY: usize = 1 << 16;
 
-    pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
+    /// 値の型が `value_type` のファイルを開く。存在しなければ `value_type` で作る。
+    pub async fn open(path: impl AsRef<Path>, value_type: ValueType) -> Result<Self, Error> {
         let mut file = PagedFile::open(path).await?;
         let meta_page_count = MetaPage::PAGE_IDS.len() as u64;
         let meta_pages = file
@@ -57,8 +58,6 @@ impl<V: DiskValue> FlexTreeCore<V> {
             file.len() <= meta_page_count && meta_pages.iter().all(|page| page.is_zeroed());
 
         file.reserve(meta_page_count);
-
-        let value_type = V::type_name();
 
         let (generation, roots) = match MetaPage::latest(&meta_pages, &value_type)? {
             Some(meta) => (meta.generation(), meta.roots()?),

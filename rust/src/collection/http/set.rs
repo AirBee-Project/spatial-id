@@ -1,6 +1,6 @@
 use super::map::SpatialIdMap;
 use super::tree::RemoteTree;
-use crate::collection::SpatialIdIter;
+use crate::collection::{SpatialIdIter, ValueType};
 use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
 use core::iter::FusedIterator;
 use reqwest::{Client, IntoUrl};
@@ -32,7 +32,7 @@ impl SpatialIdSet {
     /// [`open`](Self::open) と同じだが、`client` で読む。
     pub async fn open_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
         Ok(Self {
-            inner: RemoteTree::open(client, url).await?,
+            inner: RemoteTree::open(client, url, &ValueType::Empty).await?,
         })
     }
 

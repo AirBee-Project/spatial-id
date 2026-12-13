@@ -9,6 +9,11 @@ name = "spatial-id"
 git_tag_name = "v{{ version }}"
 git_release_name = "v{{ version }}"
 
+[[package]]
+name = "spatial-id-derive"
+git_tag_name = "derive-v{{ version }}"
+git_release_name = "derive-v{{ version }}"
+
 [changelog]
 header = """# Changelog
 
