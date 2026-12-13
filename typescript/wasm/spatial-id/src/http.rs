@@ -26,7 +26,9 @@ trait Decode: Send + Sync + 'static {
     fn to_int(&self, value: Self::Disk) -> Result<i64, JsErrorKind> {
         match self.to_value(value)? {
             Value::Int(n) => Ok(n),
-            _ => Err(JsErrorKind::Type("a numeric query value must be an integer")),
+            _ => Err(JsErrorKind::Type(
+                "a numeric query value must be an integer",
+            )),
         }
     }
 
@@ -113,11 +115,7 @@ impl<D: Decode> Source for SharedJs<D> {
     fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, Value> {
         Box::pin(self.0.map.read_async(targets).map(|item| {
             item.and_then(|(id, value)| {
-                let value = self
-                    .0
-                    .decode
-                    .to_value(value)
-                    .map_err(|e| self.1.fail(e))?;
+                let value = self.0.decode.to_value(value).map_err(|e| self.1.fail(e))?;
                 Ok((id, value))
             })
         }))

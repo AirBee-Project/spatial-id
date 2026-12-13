@@ -1268,7 +1268,7 @@ dependencies = [
 [[package]]
 name = "talc"
 version = "5.1.1"
-source = "git+https://github.com/AirBee-Project/talc.git?branch=feat%2Fwasm-sharded#ee2fd2cee77bb99842914d23685ce5197eaa4e76"
+source = "git+https://github.com/AirBee-Project/talc.git?branch=feat%2Fwasm-sharded#98399a0b04b128cda8b627fc929d10d6d02f3a39"
 dependencies = [
  "allocator-api2 0.4.0",
  "lock_api",

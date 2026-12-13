@@ -35,7 +35,9 @@ impl IntMap {
         match value {
             Value::Int(n) => Ok(n),
             _ => Err(failure
-                .fail(JsErrorKind::Type("a numeric query value must be an integer"))
+                .fail(JsErrorKind::Type(
+                    "a numeric query value must be an integer",
+                ))
                 .into()),
         }
     }
@@ -145,9 +147,7 @@ impl QueryNode<ReadSync> {
         failure: &Failure,
     ) -> Result<Vec<(FlexId, Value)>, spatial_id::Error> {
         match self {
-            Self::Js(q) => Self::output(&q, targets, overlapping)
-                .flex_ids()
-                .collect(),
+            Self::Js(q) => Self::output(&q, targets, overlapping).flex_ids().collect(),
             Self::Int(q) => Self::output(&q, targets, overlapping)
                 .flex_ids()
                 .map(|r| r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?))))
