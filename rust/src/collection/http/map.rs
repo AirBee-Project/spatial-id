@@ -1,4 +1,3 @@
-use super::set::SpatialIdSet;
 use super::tree::RemoteTree;
 use crate::collection::{SpatialIdIter, ValueType, format::DiskValue};
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
@@ -11,13 +10,6 @@ use reqwest::{Client, IntoUrl};
 #[derive(Debug)]
 pub struct SpatialIdMap<V> {
     pub(super) inner: RemoteTree<V>,
-}
-
-impl From<SpatialIdSet> for SpatialIdMap<()> {
-    /// [`SpatialIdSet`] を [`SpatialIdMap<()>`] へ変換する。
-    fn from(set: SpatialIdSet) -> Self {
-        Self { inner: set.inner }
-    }
 }
 
 impl SpatialIdMap<u8> {

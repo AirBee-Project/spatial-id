@@ -1,15 +1,7 @@
 use super::SpatialIdMap;
-use crate::collection::disk::SpatialIdSet;
 use crate::collection::{SpatialIdIter, disk::core::Iter, format::DiskValue};
 use crate::query::{QueryIter, QueryStream, ReadSync, SafeValue, Source, SyncSource};
 use crate::{Error, RangeId};
-
-impl From<SpatialIdSet> for SpatialIdMap<()> {
-    /// [`SpatialIdSet`] を [`SpatialIdMap<()>`] へ変換する。
-    fn from(set: SpatialIdSet) -> Self {
-        Self { inner: set.inner }
-    }
-}
 
 impl<'a, V: DiskValue> IntoIterator for &'a SpatialIdMap<V> {
     type Item = Result<(RangeId, V), Error>;
