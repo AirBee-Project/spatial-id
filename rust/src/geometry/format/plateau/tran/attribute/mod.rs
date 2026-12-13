@@ -1,9 +1,11 @@
 mod class;
 mod function;
+mod section_type;
 mod usage;
 
 pub use class::TranClass;
 pub use function::TranFunction;
+pub use section_type::RoadSectionType;
 pub use usage::TranUsage;
 
 use super::super::Element;
@@ -60,12 +62,25 @@ impl TranAttribute {
             .filter_map(|c| c.text.parse().ok())
     }
 
+    /// 道路の区間区分（`uro:roadStructureAttribute/uro:RoadStructureAttribute/uro:sectionType`）。
+    ///
+    /// 要素がない場合や [`RoadSectionType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn section_type(&self) -> Option<RoadSectionType> {
+        self.structure_attr("sectionType")
+            .and_then(|t| t.parse().ok())
+    }
+
     fn is_road(&self) -> bool {
         self.element.local_name() == "Road"
     }
 
     fn text(&self, path: &[&str]) -> Option<&str> {
         self.element.get(path).map(|e| e.text.as_str())
+    }
+
+    fn structure_attr(&self, name: &str) -> Option<&str> {
+        self.text(&["roadStructureAttribute", "RoadStructureAttribute", name])
     }
 }
 

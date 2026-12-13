@@ -55,3 +55,30 @@ fn tran_single_with_attr() {
         ));
     });
 }
+
+#[test]
+fn tran_non_standard_section_type_falls_back_to_element() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../assets/plateau/tran/39272533_tran_6697_op.gml");
+    let file = tran(&path);
+
+    let raw_nines: Vec<_> = file
+        .transportations
+        .iter()
+        .filter(|t| {
+            t.attribute
+                .element
+                .get(&[
+                    "roadStructureAttribute",
+                    "RoadStructureAttribute",
+                    "sectionType",
+                ])
+                .map(|e| e.text.as_str())
+                == Some("9")
+        })
+        .collect();
+    assert!(!raw_nines.is_empty());
+    for road in raw_nines {
+        assert_eq!(road.attribute.section_type(), None);
+    }
+}
