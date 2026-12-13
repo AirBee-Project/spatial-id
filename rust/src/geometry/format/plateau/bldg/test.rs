@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
-use super::{BldgClass, BldgFile, BldgShape, BldgUsage, Lod1HeightType};
+use super::{BldgClass, BldgFile, BldgShape, BldgUsage, Lod1HeightType, RoofType};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
 
 /// 緯度 `lat`、経度 139.0 付近の、底面が約 5 m 四方で高さ `h` の直方体の 6 面。
@@ -50,6 +50,7 @@ fn building(id: &str, lat: f64, lod1: &str, lod2: &str) -> String {
         r#"<core:cityObjectMember><bldg:Building gml:id="{id}">
             <bldg:class codeSpace="x">3001</bldg:class>
             <bldg:usage codeSpace="x">411</bldg:usage>
+            <bldg:roofType codeSpace="x">4</bldg:roofType>
             <bldg:measuredHeight uom="m">9.5</bldg:measuredHeight>
             <bldg:lod0FootPrint><gml:MultiSurface><gml:surfaceMember>
                 <gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>{lat} 139 0 {lat} 139.1 0 35.1 139.1 0 {lat} 139 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>
@@ -79,6 +80,7 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(attribute.gml_id(), Some("b1"));
     assert_eq!(attribute.class(), Some(BldgClass::OrdinaryBuilding));
     assert_eq!(attribute.usage(), Some(BldgUsage::Residential));
+    assert_eq!(attribute.roof_type(), Some(RoofType::Flat));
     assert_eq!(attribute.measured_height(), Some(9.5));
     assert_eq!(attribute.building_id(), Some("13101-bldg-1"));
     assert_eq!(attribute.prefecture_code(), Some("13"));

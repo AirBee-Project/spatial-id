@@ -1,9 +1,11 @@
 mod class;
 mod lod1_height_type;
+mod roof_type;
 mod usage;
 
 pub use class::BldgClass;
 pub use lod1_height_type::Lod1HeightType;
+pub use roof_type::RoofType;
 pub use usage::BldgUsage;
 
 use super::super::Element;
@@ -58,6 +60,16 @@ impl BldgAttribute {
     /// 明示されている場合に返る。
     pub fn usage(&self) -> Option<BldgUsage> {
         self.text(&["usage"]).and_then(|t| t.parse().ok())
+    }
+
+    /// 建築物の屋根の種別（`bldg:roofType`）。
+    ///
+    /// 要素がない場合や [`RoofType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    /// [`Some(RoofType::Unknown)`](RoofType::Unknown) は、データ側で `9020`（不明）が
+    /// 明示されている場合に返る。
+    pub fn roof_type(&self) -> Option<RoofType> {
+        self.text(&["roofType"]).and_then(|t| t.parse().ok())
     }
 
     /// 計測高さ（`bldg:measuredHeight`、単位: m）。
