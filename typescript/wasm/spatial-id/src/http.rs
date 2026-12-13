@@ -21,6 +21,8 @@ trait Decode: Send + Sync + 'static {
     /// ファイルから読む Rust の型。
     type Disk: DiskValue + SafeValue + 'static;
 
+    fn value_type(&self) -> ValueType;
+
     fn to_value(&self, value: Self::Disk) -> Result<Value, JsErrorKind>;
 
     fn to_int(&self, value: Self::Disk) -> Result<i64, JsErrorKind> {
@@ -50,6 +52,10 @@ macro_rules! integer_decode {
         impl Decode for PhantomData<$t> {
             type Disk = $t;
 
+            fn value_type(&self) -> ValueType {
+                <$t>::value_type()
+            }
+
             fn to_value(&self, value: $t) -> Result<Value, JsErrorKind> {
                 i64::try_from(value)
                     .ok()
@@ -65,6 +71,10 @@ integer_decode!(u8, u16, u32, u64, i8, i16, i32, i64);
 impl Decode for PhantomData<()> {
     type Disk = ();
 
+    fn value_type(&self) -> ValueType {
+        ValueType::Empty
+    }
+
     fn to_value(&self, (): ()) -> Result<Value, JsErrorKind> {
         Ok(Value::Empty)
     }
@@ -73,6 +83,10 @@ impl Decode for PhantomData<()> {
 impl Decode for PhantomData<bool> {
     type Disk = bool;
 
+    fn value_type(&self) -> ValueType {
+        ValueType::Boolean
+    }
+
     fn to_value(&self, value: bool) -> Result<Value, JsErrorKind> {
         Ok(Value::Bool(value))
     }
@@ -80,6 +94,10 @@ impl Decode for PhantomData<bool> {
 
 impl Decode for PhantomData<String> {
     type Disk = String;
+
+    fn value_type(&self) -> ValueType {
+        ValueType::String
+    }
 
     fn to_value(&self, value: String) -> Result<Value, JsErrorKind> {
         Ok(Value::String(Arc::from(value)))
@@ -92,6 +110,10 @@ struct EnumNames(Arc<[Arc<str>]>);
 
 impl Decode for EnumNames {
     type Disk = u8;
+
+    fn value_type(&self) -> ValueType {
+        ValueType::Enum(self.0.iter().map(|s| s.to_string()).collect())
+    }
 
     fn to_value(&self, index: u8) -> Result<Value, JsErrorKind> {
         // 範囲外の番号は spatial_id 側の ValueCodec::decode が Corrupt で弾く
@@ -159,6 +181,8 @@ pub(crate) trait RemoteMap: Send + Sync {
 
     fn is_empty(&self) -> bool;
 
+    fn value_type(&self) -> ValueType;
+
     fn query_js(self: Arc<Self>, failure: &Failure) -> Inner<Value, ReadAsync>;
 
     fn query_int(self: Arc<Self>, failure: &Failure) -> Inner<i64, ReadAsync>;
@@ -206,6 +230,10 @@ impl<D: Decode> RemoteMap for Remote<D> {
 
     fn is_empty(&self) -> bool {
         self.map.is_empty()
+    }
+
+    fn value_type(&self) -> ValueType {
+        self.decode.value_type()
     }
 
     fn query_js(self: Arc<Self>, failure: &Failure) -> Inner<Value, ReadAsync> {

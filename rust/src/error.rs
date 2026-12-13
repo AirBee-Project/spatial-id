@@ -64,6 +64,14 @@ pub enum QueryError {
     /// クエリ演算子のパラメータが不正であることを示す。
     InvalidParameter(&'static str),
 
+    /// 式文字列の構文または型が不正であることを示す。
+    InvalidExpression {
+        /// エラーが発生したバイト位置（0 始まり）。
+        position: usize,
+        /// エラーの内容。
+        message: String,
+    },
+
     /// [`Source`](crate::Source) 実装側で発生した読み取りエラー。
     SourceRead(String),
 }
@@ -238,6 +246,9 @@ impl fmt::Display for QueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             QueryError::InvalidParameter(what) => write!(f, "invalid query parameter: {what}"),
+            QueryError::InvalidExpression { position, message } => {
+                write!(f, "invalid expression at byte {position}: {message}")
+            }
             QueryError::SourceRead(msg) => write!(f, "source read failed: {msg}"),
         }
     }

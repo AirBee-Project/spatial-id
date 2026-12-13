@@ -13,7 +13,9 @@ use crate::value::{Failure, JsErrorKind, Value};
 use futures_util::TryStreamExt;
 use futures_util::future::{AbortHandle, Abortable, Aborted};
 use js_sys::Array;
+use spatial_id::collection::ValueType;
 use spatial_id::collection::mem::{SpatialIdMap as InnerMap, SpatialIdSet as InnerSet};
+use spatial_id::query::expr::{CompiledExpr, ExprValue};
 use spatial_id::query::merge_policy::{
     Average, KeepExisting, Max, Min, Overwrite, SaturatingSub, Sum,
 };
@@ -66,15 +68,15 @@ impl SyncSource for IntMap {
 }
 
 enum QueryNode<M: ReadMode> {
-    Js(Inner<Value, M>),
-    Int(Inner<i64, M>),
+    Js(Inner<Value, M>, Option<ValueType>),
+    Int(Inner<i64, M>, ValueType),
 }
 
 impl<M: ReadMode> QueryNode<M> {
     fn validate(&self) -> Result<(), spatial_id::Error> {
         match self {
-            Self::Js(q) => q.validate(),
-            Self::Int(q) => q.validate(),
+            Self::Js(q, _) => q.validate(),
+            Self::Int(q, _) => q.validate(),
         }
     }
 
@@ -110,8 +112,8 @@ impl<M: ReadMode> QueryNode<M> {
         C: Default + Extend<(RangeId, Value)>,
     {
         match self {
-            Self::Js(q) => Self::output(&q, targets, overlapping).try_collect().await,
-            Self::Int(q) => {
+            Self::Js(q, _) => Self::output(&q, targets, overlapping).try_collect().await,
+            Self::Int(q, _) => {
                 futures_util::StreamExt::map(Self::output(&q, targets, overlapping), |r| {
                     r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?)))
                 })
@@ -123,13 +125,13 @@ impl<M: ReadMode> QueryNode<M> {
 
     async fn collect_set_async(self) -> Result<InnerSet, spatial_id::Error> {
         match self {
-            Self::Js(q) => {
+            Self::Js(q, _) => {
                 Self::output(&q, vec![RangeId::WHOLE], false)
                     .map_ok(|(id, _)| id)
                     .try_collect()
                     .await
             }
-            Self::Int(q) => {
+            Self::Int(q, _) => {
                 Self::output(&q, vec![RangeId::WHOLE], false)
                     .map_ok(|(id, _)| id)
                     .try_collect()
@@ -147,8 +149,8 @@ impl QueryNode<ReadSync> {
         failure: &Failure,
     ) -> Result<Vec<(FlexId, Value)>, spatial_id::Error> {
         match self {
-            Self::Js(q) => Self::output(&q, targets, overlapping).flex_ids().collect(),
-            Self::Int(q) => Self::output(&q, targets, overlapping)
+            Self::Js(q, _) => Self::output(&q, targets, overlapping).flex_ids().collect(),
+            Self::Int(q, _) => Self::output(&q, targets, overlapping)
                 .flex_ids()
                 .map(|r| r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?))))
                 .collect(),
@@ -157,8 +159,8 @@ impl QueryNode<ReadSync> {
 
     fn collect_map(self, failure: &Failure) -> Result<InnerMap<Value>, spatial_id::Error> {
         match self {
-            Self::Js(q) => q.get(..).collect(),
-            Self::Int(q) => q
+            Self::Js(q, _) => q.get(..).collect(),
+            Self::Int(q, _) => q
                 .get(..)
                 .map(|r| r.and_then(|(id, n)| Ok((id, Self::int_to_value(n, failure)?))))
                 .collect(),
@@ -167,8 +169,8 @@ impl QueryNode<ReadSync> {
 
     fn collect_set(self) -> Result<InnerSet, spatial_id::Error> {
         match self {
-            Self::Js(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
-            Self::Int(q) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
+            Self::Js(q, _) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
+            Self::Int(q, _) => q.get(..).map(|r| r.map(|(id, _)| id)).collect(),
         }
     }
 }
@@ -382,9 +384,11 @@ impl Query {
                     failure: self.failure.clone(),
                 }
                 .query(),
+                ValueType::Int64,
             )
         } else {
-            QueryNode::Js(map.query())
+            let inferred = map.iter().flex_ids().next().map(|(_, v)| v.value_type());
+            QueryNode::Js(map.query(), inferred)
         };
         self.stack.push(Entry::Sync(node));
     }
@@ -392,10 +396,11 @@ impl Query {
     #[wasm_bindgen(js_name = pushHttpMap)]
     pub fn push_http_map(&mut self, map: &HttpSpatialIdMap, numeric: bool) {
         let remote = map.remote();
+        let value_type = remote.value_type();
         let node = if numeric {
-            QueryNode::Int(remote.query_int(&self.failure))
+            QueryNode::Int(remote.query_int(&self.failure), value_type)
         } else {
-            QueryNode::Js(remote.query_js(&self.failure))
+            QueryNode::Js(remote.query_js(&self.failure), Some(value_type))
         };
         self.stack.push(Entry::Async(node));
     }
@@ -415,8 +420,8 @@ impl Query {
             };
         }
         let entry = map_entry!(self.pop()?, n => match n {
-            QueryNode::Js(q) => QueryNode::Js(shift!(q)),
-            QueryNode::Int(q) => QueryNode::Int(shift!(q)),
+            QueryNode::Js(q, ty) => QueryNode::Js(shift!(q), ty),
+            QueryNode::Int(q, ty) => QueryNode::Int(shift!(q), ty),
         });
         self.stack.push(entry);
         Ok(())
@@ -427,8 +432,8 @@ impl Query {
         let z: u8 = Value::parse_int(z, "z")?;
         let policy = Policy::try_from(policy)?;
         let entry = map_entry!(self.pop()?, n => match n {
-            QueryNode::Js(q) => QueryNode::Js(any_policy!(policy, p => q.zoom_out_fxy(z, p))),
-            QueryNode::Int(q) => QueryNode::Int(int_policy!(policy, p => q.zoom_out_fxy(z, p))),
+            QueryNode::Js(q, ty) => QueryNode::Js(any_policy!(policy, p => q.zoom_out_fxy(z, p)), ty),
+            QueryNode::Int(q, ty) => QueryNode::Int(int_policy!(policy, p => q.zoom_out_fxy(z, p)), ty),
         });
         self.stack.push(entry);
         Ok(())
@@ -471,8 +476,8 @@ impl Query {
             };
         }
         let entry = map_entry!(self.pop()?, n => match n {
-            QueryNode::Js(q) => QueryNode::Js(any_policy!(policy, p => extrude!(q, p))),
-            QueryNode::Int(q) => QueryNode::Int(int_policy!(policy, p => extrude!(q, p))),
+            QueryNode::Js(q, ty) => QueryNode::Js(any_policy!(policy, p => extrude!(q, p)), ty),
+            QueryNode::Int(q, ty) => QueryNode::Int(int_policy!(policy, p => extrude!(q, p)), ty),
         });
         self.stack.push(entry);
         Ok(())
@@ -504,14 +509,146 @@ impl Query {
         };
         let policy = Policy::try_from(policy)?;
         let entry = map_entry!(self.pop()?, n => match n {
-            QueryNode::Int(q) => QueryNode::Int(int_policy!(policy, p => match axis {
+            QueryNode::Int(q, ty) => QueryNode::Int(int_policy!(policy, p => match axis {
                 0 => q.falloff_f(z, radius, direction, pattern, p),
                 1 => q.falloff_x(z, radius, direction, pattern, p),
                 2 => q.falloff_y(z, radius, direction, pattern, p),
                 _ => return Err(JsError::new("unknown axis")),
-            })),
-            QueryNode::Js(_) => return Err(JsError::new("falloff requires numeric inputs")),
+            }), ty),
+            QueryNode::Js(..) => return Err(JsError::new("falloff requires numeric inputs")),
         });
+        self.stack.push(entry);
+        Ok(())
+    }
+
+    pub fn filter(&mut self, expr: &str) -> Result<(), JsError> {
+        let failure = self.failure.clone();
+        let entry = match self.pop()? {
+            Entry::Sync(n) => Entry::Sync(match n {
+                QueryNode::Int(q, ty) => {
+                    let compiled =
+                        CompiledExpr::compile(expr, ty.clone(), Some(&ValueType::Boolean))
+                            .map_err(|e| JsError::new(&e.to_string()))?;
+                    QueryNode::Int(
+                        ExprAdapter::<i64, i64, ReadSync>::new(
+                            q,
+                            compiled,
+                            ty.clone(),
+                            failure,
+                            true,
+                        )
+                        .query(),
+                        ty,
+                    )
+                }
+                QueryNode::Js(q, ty) => {
+                    let (compiled, input_ty) =
+                        compile_for_js(expr, ty.clone(), Some(&ValueType::Boolean))?;
+                    QueryNode::Js(
+                        ExprAdapter::<Value, Value, ReadSync>::new(
+                            q, compiled, input_ty, failure, true,
+                        )
+                        .query(),
+                        ty,
+                    )
+                }
+            }),
+            Entry::Async(n) => Entry::Async(match n {
+                QueryNode::Int(q, ty) => {
+                    let compiled =
+                        CompiledExpr::compile(expr, ty.clone(), Some(&ValueType::Boolean))
+                            .map_err(|e| JsError::new(&e.to_string()))?;
+                    QueryNode::Int(
+                        ExprAdapter::<i64, i64, ReadAsync>::new(
+                            q,
+                            compiled,
+                            ty.clone(),
+                            failure,
+                            true,
+                        )
+                        .query(),
+                        ty,
+                    )
+                }
+                QueryNode::Js(q, ty) => {
+                    let (compiled, input_ty) =
+                        compile_for_js(expr, ty.clone(), Some(&ValueType::Boolean))?;
+                    QueryNode::Js(
+                        ExprAdapter::<Value, Value, ReadAsync>::new(
+                            q, compiled, input_ty, failure, true,
+                        )
+                        .query(),
+                        ty,
+                    )
+                }
+            }),
+        };
+        self.stack.push(entry);
+        Ok(())
+    }
+
+    pub fn map(&mut self, expr: &str, output_type: Option<String>) -> Result<(), JsError> {
+        let expected = match output_type {
+            Some(name) => Some(
+                CompiledExpr::parse_value_type(&name)
+                    .ok_or_else(|| JsError::new(&format!("unknown value type: {name}")))?,
+            ),
+            None => None,
+        };
+        let failure = self.failure.clone();
+        macro_rules! map_node {
+            ($mode:ty, $n:expr) => {
+                match $n {
+                    QueryNode::Int(q, ty) => {
+                        let compiled = CompiledExpr::compile(expr, ty.clone(), expected.as_ref())
+                            .map_err(|e| JsError::new(&e.to_string()))?;
+                        let out_ty = compiled.output_type().clone();
+                        if is_int_type(&out_ty) {
+                            QueryNode::Int(
+                                ExprAdapter::<i64, i64, $mode>::new(
+                                    q, compiled, ty, failure, false,
+                                )
+                                .query(),
+                                out_ty,
+                            )
+                        } else {
+                            QueryNode::Js(
+                                ExprAdapter::<i64, Value, $mode>::new(
+                                    q, compiled, ty, failure, false,
+                                )
+                                .query(),
+                                Some(out_ty),
+                            )
+                        }
+                    }
+                    QueryNode::Js(q, ty) => {
+                        let (compiled, input_ty) = compile_for_js(expr, ty, expected.as_ref())?;
+                        let out_ty = compiled.output_type().clone();
+                        if is_int_type(&out_ty) {
+                            QueryNode::Int(
+                                ExprAdapter::<Value, i64, $mode>::new(
+                                    q, compiled, input_ty, failure, false,
+                                )
+                                .query(),
+                                out_ty,
+                            )
+                        } else {
+                            QueryNode::Js(
+                                ExprAdapter::<Value, Value, $mode>::new(
+                                    q, compiled, input_ty, failure, false,
+                                )
+                                .query(),
+                                Some(out_ty),
+                            )
+                        }
+                    }
+                }
+            };
+        }
+        let entry = match self.pop()? {
+            Entry::Sync(n) => Entry::Sync(map_node!(ReadSync, n)),
+            Entry::Async(n) => Entry::Async(map_node!(ReadAsync, n)),
+        };
         self.stack.push(entry);
         Ok(())
     }
@@ -521,11 +658,13 @@ impl Query {
         let rhs = self.pop()?;
         let lhs = self.pop()?;
         let entry = join_entries!(lhs, rhs, (l, r) => match (l, r) {
-            (QueryNode::Js(l), QueryNode::Js(r)) => {
-                QueryNode::Js(any_policy!(policy, p => l.merge(r, p)))
+            (QueryNode::Js(l, ty_l), QueryNode::Js(r, ty_r)) => {
+                let ty = if ty_l == ty_r { ty_l } else { None };
+                QueryNode::Js(any_policy!(policy, p => l.merge(r, p)), ty)
             }
-            (QueryNode::Int(l), QueryNode::Int(r)) => {
-                QueryNode::Int(int_policy!(policy, p => l.merge(r, p)))
+            (QueryNode::Int(l, ty_l), QueryNode::Int(r, ty_r)) => {
+                let ty = if ty_l == ty_r { ty_l } else { ValueType::Int64 };
+                QueryNode::Int(int_policy!(policy, p => l.merge(r, p)), ty)
             }
             _ => return Err(JsError::new("mismatched query value modes")),
         });
@@ -613,5 +752,161 @@ impl Query {
         })
         .await?;
         self.finish(result).map(SpatialIdSet)
+    }
+}
+
+fn is_int_type(ty: &ValueType) -> bool {
+    matches!(
+        ty,
+        ValueType::Uint8
+            | ValueType::Uint16
+            | ValueType::Uint32
+            | ValueType::Uint64
+            | ValueType::Int8
+            | ValueType::Int16
+            | ValueType::Int32
+            | ValueType::Int64
+    )
+}
+
+fn compile_for_js(
+    expr: &str,
+    ty: Option<ValueType>,
+    expected: Option<&ValueType>,
+) -> Result<(CompiledExpr, ValueType), JsError> {
+    if let Some(ty) = ty {
+        let compiled = CompiledExpr::compile(expr, ty.clone(), expected)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        return Ok((compiled, ty));
+    }
+    let mut first_err = None;
+    for candidate in [ValueType::Int64, ValueType::String, ValueType::Boolean] {
+        match CompiledExpr::compile(expr, candidate.clone(), expected) {
+            Ok(compiled) => return Ok((compiled, candidate)),
+            Err(e) if first_err.is_none() => first_err = Some(e),
+            Err(_) => {}
+        }
+    }
+    Err(JsError::new(
+        &first_err
+            .expect("候補が3つあるため必ずエラーが入る")
+            .to_string(),
+    ))
+}
+
+trait ExprIO: SafeValue + 'static {
+    fn to_expr(&self, ty: &ValueType) -> Result<ExprValue, JsErrorKind>;
+    fn from_expr(v: ExprValue, ty: &ValueType) -> Result<Self, JsErrorKind>;
+}
+
+impl ExprIO for i64 {
+    fn to_expr(&self, ty: &ValueType) -> Result<ExprValue, JsErrorKind> {
+        ExprValue::from_int_literal(i128::from(*self), ty).ok_or(JsErrorKind::Range(
+            "a query value is out of range for the expected integer type",
+        ))
+    }
+
+    fn from_expr(v: ExprValue, _ty: &ValueType) -> Result<Self, JsErrorKind> {
+        v.as_i128()
+            .and_then(|n| i64::try_from(n).ok())
+            .filter(|n| Value::int(*n).is_some())
+            .ok_or(JsErrorKind::Range(
+                "a query value exceeds the safe integer range",
+            ))
+    }
+}
+
+impl ExprIO for Value {
+    fn to_expr(&self, ty: &ValueType) -> Result<ExprValue, JsErrorKind> {
+        self.to_expr_value_as(ty)
+    }
+
+    fn from_expr(v: ExprValue, ty: &ValueType) -> Result<Self, JsErrorKind> {
+        Value::from_expr_value(v, ty)
+    }
+}
+
+struct ExprAdapter<In: SafeValue + 'static, Out: SafeValue + 'static, M: ReadMode> {
+    query: Inner<In, M>,
+    expr: CompiledExpr,
+    input_ty: ValueType,
+    failure: Failure,
+    filter_only: bool,
+    _out: std::marker::PhantomData<fn() -> Out>,
+}
+
+impl<In: ExprIO, Out: ExprIO, M: ReadMode> ExprAdapter<In, Out, M> {
+    fn new(
+        query: Inner<In, M>,
+        expr: CompiledExpr,
+        input_ty: ValueType,
+        failure: Failure,
+        filter_only: bool,
+    ) -> Self {
+        Self {
+            query,
+            expr,
+            input_ty,
+            failure,
+            filter_only,
+            _out: std::marker::PhantomData,
+        }
+    }
+
+    fn apply(&self, id: FlexId, v: In) -> Result<Option<(FlexId, Out)>, spatial_id::Error> {
+        let input = match v.to_expr(&self.input_ty) {
+            Ok(val) => val,
+            Err(kind) => return Err(self.failure.fail(kind).into()),
+        };
+        let evaluated = self.expr.eval(&input);
+        if self.filter_only {
+            return match evaluated {
+                ExprValue::Bool(true) => match Out::from_expr(input, &self.input_ty) {
+                    Ok(out) => Ok(Some((id, out))),
+                    Err(kind) => Err(self.failure.fail(kind).into()),
+                },
+                ExprValue::Bool(false) => Ok(None),
+                _ => unreachable!("filter 式は bool を返す"),
+            };
+        }
+        match Out::from_expr(evaluated, self.expr.output_type()) {
+            Ok(out) => Ok(Some((id, out))),
+            Err(kind) => Err(self.failure.fail(kind).into()),
+        }
+    }
+}
+
+impl<In: ExprIO, Out: ExprIO, M: ReadMode> Source for ExprAdapter<In, Out, M> {
+    type Value = Out;
+    type Mode = M;
+
+    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, Out> {
+        use futures_util::StreamExt;
+        let stream = self.query.get_overlapping(targets).flat_map(move |item| {
+            let items: Vec<Result<(FlexId, Out), spatial_id::Error>> = match item {
+                Ok((range, v)) => range
+                    .flex_ids()
+                    .filter_map(|id| self.apply(id, v.clone()).transpose())
+                    .collect(),
+                Err(e) => vec![Err(e)],
+            };
+            futures_util::stream::iter(items)
+        });
+        Box::pin(stream)
+    }
+}
+
+impl<In: ExprIO, Out: ExprIO> SyncSource for ExprAdapter<In, Out, ReadSync> {
+    fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, Out>, spatial_id::Error> {
+        let items: Vec<Result<(FlexId, Out), spatial_id::Error>> = self
+            .query
+            .get_overlapping(targets)
+            .flex_ids()
+            .filter_map(|item| match item {
+                Ok((id, v)) => self.apply(id, v).transpose(),
+                Err(e) => Some(Err(e)),
+            })
+            .collect();
+        Ok(QueryIter::from_ordered(items.into_iter()))
     }
 }

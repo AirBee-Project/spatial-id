@@ -48,6 +48,7 @@ pub mod _tutorial;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::collection::format::sealed::Sealed;
+    pub use crate::query::expr::ExprValue;
     pub use alloc::{string::String, vec};
 }
 

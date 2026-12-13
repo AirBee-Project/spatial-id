@@ -31,4 +31,5 @@ export {
   type ReadMode,
   type MergePolicy,
   type FalloffPattern,
+  type ExprOutputType,
 } from "./query.js";

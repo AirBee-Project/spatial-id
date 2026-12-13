@@ -83,6 +83,12 @@ pub trait DiskValue: Clone + sealed::Sealed {
 
     /// [`encode`](Self::encode) の逆。値として不正なバイト列なら [`StorageError::Corrupt`] を返す。
     fn decode(bytes: &[u8]) -> Result<Self, StorageError>;
+
+    #[doc(hidden)]
+    fn to_expr_value(&self) -> crate::query::expr::ExprValue;
+
+    #[doc(hidden)]
+    fn from_expr_value(value: crate::query::expr::ExprValue) -> Option<Self>;
 }
 
 impl DiskValue for () {
@@ -101,10 +107,18 @@ impl DiskValue for () {
             Err(StorageError::Corrupt)
         }
     }
+
+    fn to_expr_value(&self) -> crate::query::expr::ExprValue {
+        crate::query::expr::ExprValue::Empty
+    }
+
+    fn from_expr_value(value: crate::query::expr::ExprValue) -> Option<Self> {
+        matches!(value, crate::query::expr::ExprValue::Empty).then_some(())
+    }
 }
 
 macro_rules! impl_disk_value_for_int {
-    ($($int:ty => $value_type:ident),* $(,)?) => {$(
+    ($($int:ty => $value_type:ident => $expr_variant:ident),* $(,)?) => {$(
         impl DiskValue for $int {
             fn value_type() -> ValueType {
                 ValueType::$value_type
@@ -120,19 +134,30 @@ macro_rules! impl_disk_value_for_int {
                     .map(<$int>::from_be_bytes)
                     .map_err(|_| StorageError::Corrupt)
             }
+
+            fn to_expr_value(&self) -> crate::query::expr::ExprValue {
+                crate::query::expr::ExprValue::$expr_variant(*self)
+            }
+
+            fn from_expr_value(value: crate::query::expr::ExprValue) -> Option<Self> {
+                match value {
+                    crate::query::expr::ExprValue::$expr_variant(v) => Some(v),
+                    _ => None,
+                }
+            }
         }
     )*};
 }
 
 impl_disk_value_for_int!(
-    u8 => Uint8,
-    u16 => Uint16,
-    u32 => Uint32,
-    u64 => Uint64,
-    i8 => Int8,
-    i16 => Int16,
-    i32 => Int32,
-    i64 => Int64,
+    u8 => Uint8 => U8,
+    u16 => Uint16 => U16,
+    u32 => Uint32 => U32,
+    u64 => Uint64 => U64,
+    i8 => Int8 => I8,
+    i16 => Int16 => I16,
+    i32 => Int32 => I32,
+    i64 => Int64 => I64,
 );
 
 impl DiskValue for bool {
@@ -151,6 +176,17 @@ impl DiskValue for bool {
             _ => Err(StorageError::Corrupt),
         }
     }
+
+    fn to_expr_value(&self) -> crate::query::expr::ExprValue {
+        crate::query::expr::ExprValue::Bool(*self)
+    }
+
+    fn from_expr_value(value: crate::query::expr::ExprValue) -> Option<Self> {
+        match value {
+            crate::query::expr::ExprValue::Bool(v) => Some(v),
+            _ => None,
+        }
+    }
 }
 
 impl DiskValue for String {
@@ -164,6 +200,17 @@ impl DiskValue for String {
 
     fn decode(bytes: &[u8]) -> Result<Self, StorageError> {
         String::from_utf8(bytes.to_vec()).map_err(|_| StorageError::Corrupt)
+    }
+
+    fn to_expr_value(&self) -> crate::query::expr::ExprValue {
+        crate::query::expr::ExprValue::String(self.clone())
+    }
+
+    fn from_expr_value(value: crate::query::expr::ExprValue) -> Option<Self> {
+        match value {
+            crate::query::expr::ExprValue::String(v) => Some(v),
+            _ => None,
+        }
     }
 }
 

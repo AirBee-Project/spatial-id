@@ -33,6 +33,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
                 rhs.validate()?;
                 op.validate()
             }
+            QueryNode::Map(node) => node.validate(),
             QueryNode::Error(e) => Err(e.clone()),
         }
     }
@@ -285,6 +286,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
                 let (l, r) = (lhs.stream_within(lhs_bounds), rhs.stream_within(bounds));
                 op.run(l?, r?)
             }
+            QueryNode::Map(node) => node.stream_within(bounds),
             QueryNode::Error(e) => Err(e.clone()),
         }
     }
@@ -327,6 +329,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
                     .await?;
                     op.run(l, r)
                 }
+                QueryNode::Map(node) => node.stream_within_async(bounds).await,
                 QueryNode::Error(e) => Err(e.clone()),
             }
         })
