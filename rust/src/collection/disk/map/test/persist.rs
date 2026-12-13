@@ -140,12 +140,14 @@ async fn enum_matches_variants_by_name() {
     disk.close().await.unwrap();
 
     let mut disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
+    assert_eq!(disk.variants(), ["low", "high"]);
     assert!(matches!(
         disk.insert(a, ExtendedRisk::Medium).await,
         Err(Error::Storage(StorageError::Incompatible))
     ));
     disk.insert(b, ExtendedRisk::High).await.unwrap();
     disk.commit().await.unwrap();
+    disk.compact().await.unwrap();
     disk.close().await.unwrap();
 
     let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();

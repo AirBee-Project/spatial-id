@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+use core::str::FromStr;
 use heck::{
     ToKebabCase, ToLowerCamelCase, ToShoutyKebabCase, ToShoutySnakeCase, ToSnakeCase,
     ToUpperCamelCase,
@@ -21,7 +22,7 @@ use syn::{Data, DeriveInput, Error, Fields, Ident, LitStr, parse_macro_input};
 /// - バリアントに `#[disk_value(rename = "...")]`: そのバリアントの名前を指定する。`rename_all` より優先する。
 ///
 /// 名前が重複するか、255 バイトを超えるか、名前の合計がファイルに記録できる長さを超えるか、
-/// バリアントが 256 個を超えるとコンパイルエラーになる。同じ属性を2回書いてもコンパイルエラーになる。
+/// バリアントが 0 個または 256 個を超えるとコンパイルエラーになる。同じ属性を2回書いてもコンパイルエラーになる。
 ///
 /// ファイルを開くときはバリアントを名前で対応させるので、ファイルを作ったあとにバリアントを並べ替えたり足したりしても開ける。
 /// ファイルの一覧は作ったときから変わらないので、足したバリアントの値はそのファイルに書けない。
@@ -40,6 +41,11 @@ struct DiskEnum {
     variants: Vec<(Ident, String)>,
 }
 
+impl DiskEnum {
+    // spatial-id がバリアントの名前を「長さ 1 バイト + UTF-8」で並べて記録する、VariantsPage の欄の長さ
+    const MAX_VARIANTS_LEN: usize = 4090;
+}
+
 impl TryFrom<DeriveInput> for DiskEnum {
     type Error = Error;
 
@@ -54,6 +60,12 @@ impl TryFrom<DeriveInput> for DiskEnum {
             return Err(Error::new_spanned(
                 input.generics,
                 "DiskValue cannot be derived for generic enums",
+            ));
+        }
+        if data.variants.is_empty() {
+            return Err(Error::new_spanned(
+                input.ident,
+                "DiskValue requires at least one variant",
             ));
         }
         // ファイルには番号を 1 バイトで書く
@@ -75,7 +87,12 @@ impl TryFrom<DeriveInput> for DiskEnum {
                     if rename_all.is_some() {
                         return Err(meta.error("duplicate `rename_all`"));
                     }
-                    rename_all = Some(RenameAll::try_from(&meta.value()?.parse::<LitStr>()?)?);
+                    let lit = meta.value()?.parse::<LitStr>()?;
+                    rename_all = Some(
+                        lit.value()
+                            .parse::<RenameAll>()
+                            .map_err(|msg| Error::new_spanned(&lit, msg))?,
+                    );
                     Ok(())
                 } else {
                     Err(meta.error("expected `rename_all`"))
@@ -129,18 +146,17 @@ impl TryFrom<DeriveInput> for DiskEnum {
             }
             variants.push((variant.ident, name));
         }
-        // spatial-id がバリアントの名前を「長さ 1 バイト + UTF-8」で並べて記録する、VariantsPage の欄の長さ
-        const VARIANTS_LEN: usize = 4090;
         if variants
             .iter()
             .map(|(_, name)| 1 + name.len())
             .sum::<usize>()
-            > VARIANTS_LEN
+            > Self::MAX_VARIANTS_LEN
         {
             return Err(Error::new_spanned(
                 &input.ident,
                 format!(
-                    "DiskValue variant names must fit in {VARIANTS_LEN} bytes in total, counting 1 byte per name for its length"
+                    "DiskValue variant names must fit in {} bytes in total, counting 1 byte per name for its length",
+                    Self::MAX_VARIANTS_LEN
                 ),
             ));
         }
@@ -208,11 +224,11 @@ impl RenameAll {
     }
 }
 
-impl TryFrom<&LitStr> for RenameAll {
-    type Error = Error;
+impl FromStr for RenameAll {
+    type Err = &'static str;
 
-    fn try_from(lit: &LitStr) -> syn::Result<Self> {
-        Ok(match lit.value().as_str() {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
             "lowercase" => RenameAll::Lower,
             "UPPERCASE" => RenameAll::Upper,
             "PascalCase" => RenameAll::Pascal,
@@ -222,17 +238,22 @@ impl TryFrom<&LitStr> for RenameAll {
             "kebab-case" => RenameAll::Kebab,
             "SCREAMING-KEBAB-CASE" => RenameAll::ScreamingKebab,
             _ => {
-                return Err(Error::new_spanned(
-                    lit,
+                return Err(
                     "unknown rename_all; expected one of `lowercase`, `UPPERCASE`, `PascalCase`, \
                      `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE`",
-                ));
+                );
             }
         })
     }
 }
 
 /// コンパイルエラーになる入力。
+///
+/// バリアントが 0 個:
+/// ```compile_fail
+/// #[derive(Clone, spatial_id::collection::DiskValue)]
+/// enum Empty {}
+/// ```
 ///
 /// 同じ属性を2回書く:
 /// ```compile_fail
@@ -341,3 +362,53 @@ impl TryFrom<&LitStr> for RenameAll {
 /// ```
 #[cfg(doctest)]
 struct CompileFail;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quote::format_ident;
+
+    fn parse_enum(variants: Vec<TokenStream2>) -> syn::Result<DiskEnum> {
+        let input: DeriveInput = syn::parse2(quote! {
+            enum Sample { #(#variants,)* }
+        })
+        .unwrap();
+        DiskEnum::try_from(input)
+    }
+
+    #[test]
+    fn variant_count_boundaries() {
+        assert!(parse_enum(vec![]).is_err());
+
+        let make = |n| {
+            (0..n)
+                .map(|i| {
+                    let ident = format_ident!("V{i}");
+                    quote!(#ident)
+                })
+                .collect()
+        };
+        assert!(parse_enum(make(256)).is_ok());
+        assert!(parse_enum(make(257)).is_err());
+    }
+
+    #[test]
+    fn variant_name_length_boundaries() {
+        let ok = "a".repeat(255);
+        let ng = "a".repeat(256);
+        assert!(
+            parse_enum(vec![quote!(
+                #[disk_value(rename = #ok)]
+                A
+            )])
+            .is_ok()
+        );
+        assert!(
+            parse_enum(vec![quote!(
+                #[disk_value(rename = #ng)]
+                A
+            )])
+            .is_err()
+        );
+    }
+}

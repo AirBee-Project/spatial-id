@@ -58,23 +58,13 @@ impl<V: DiskValue> FlexTreeCore<V> {
         let header: Vec<_> = (0..file.len().min(header_len)).map(PageId).collect();
         let header = file.read_many(&header).await?;
 
-        // このファイルが新規作成されたものなのか判定する
         let is_new_file = file.len() <= header_len && header.iter().all(|page| page.is_zeroed());
 
         file.reserve(header_len);
 
-        let meta_pages = &header[..header.len().min(MetaPage::PAGE_IDS.len())];
-        let (generation, roots, codec) = match MetaPage::latest(meta_pages)? {
-            Some(meta) => {
-                let variants = header
-                    .get(VariantsPage::PAGE_ID.0 as usize)
-                    .ok_or(StorageError::Corrupt)?;
-                (
-                    meta.generation(),
-                    meta.roots()?,
-                    ValueCodec::new(meta.value_type(variants)?, value_type.as_ref())?,
-                )
-            }
+        let (generation, roots, codec) = match MetaPage::read_header(&header, value_type.as_ref())?
+        {
+            Some((meta, codec)) => (meta.generation(), meta.roots()?, codec),
             None if is_new_file => {
                 let value_type = value_type.ok_or(StorageError::Corrupt)?;
                 // メタページより先に永続化しておけば、作る途中で落ちても一覧のないメタページを読まない

@@ -14,7 +14,7 @@ pub struct SpatialIdMap<V> {
 
 impl SpatialIdMap<u8> {
     /// 列挙型のファイルを開き、値をバリアントの番号で読む。番号の名前は [`variants`](Self::variants) で引く。
-    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
+    /// [`DiskValue`](crate::collection::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
     /// 列挙型でないファイルは [`StorageError::ValueTypeMismatch`](crate::StorageError::ValueTypeMismatch) で開けない。
     pub async fn open_enum(url: impl IntoUrl) -> Result<Self, Error> {
         Self::open_enum_with_client(RemoteTree::<u8>::shared_client()?, url).await
@@ -25,11 +25,6 @@ impl SpatialIdMap<u8> {
         Ok(Self {
             inner: RemoteTree::open(client, url, None).await?,
         })
-    }
-
-    /// ファイルに記録されたバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
-    pub fn variants(&self) -> &[String] {
-        self.inner.variants()
     }
 }
 
@@ -49,6 +44,11 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(Self {
             inner: RemoteTree::open(client, url, Some(&V::value_type())).await?,
         })
+    }
+
+    /// ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
+    pub fn variants(&self) -> &[String] {
+        self.inner.variants()
     }
 
     /// 指定した空間と重なる領域を、指定した空間との共通部分に切り取って値とともに返す。

@@ -104,8 +104,15 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
     if (typeof valueType === "string") {
       return new SpatialIdMap(await http.open(resolved, valueType));
     }
-    // 型を無視した JS から数値などを渡されると、Object.values が空配列を返して列挙型として開いてしまう
+    // 型を無視した JS から数値や Date 等を渡されると、Object.values が空配列を返して列挙型として開いてしまう
     if (typeof valueType !== "object" || valueType === null) {
+      throw new TypeError("valueType must be a DiskValueType");
+    }
+    const isPlainObject = (v: object): boolean => {
+      const proto = Object.getPrototypeOf(v);
+      return proto === Object.prototype || proto === null;
+    };
+    if (!Array.isArray(valueType) && !isPlainObject(valueType)) {
       throw new TypeError("valueType must be a DiskValueType");
     }
     const variants: unknown[] = Array.isArray(valueType)

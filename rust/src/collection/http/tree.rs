@@ -1,6 +1,5 @@
 use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueCodec, ValueType,
-    VariantsPage,
 };
 use crate::collection::time_reconstruct;
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
@@ -66,13 +65,9 @@ impl<V: DiskValue> RemoteTree<V> {
             .take(PageId::FIRST_NODE.0 as usize)
             .map(Page::from_bytes)
             .collect();
-        let meta_pages = &header[..header.len().min(MetaPage::PAGE_IDS.len())];
-        let meta = MetaPage::latest(meta_pages)?.ok_or(StorageError::Corrupt)?;
-        let variants = header
-            .get(VariantsPage::PAGE_ID.0 as usize)
-            .ok_or(StorageError::Corrupt)?;
+        let (meta, codec) =
+            MetaPage::read_header(&header, value_type)?.ok_or(StorageError::Corrupt)?;
         let roots = meta.roots()?;
-        let codec = ValueCodec::new(meta.value_type(variants)?, value_type)?;
         Ok(RemoteTree {
             client,
             url,

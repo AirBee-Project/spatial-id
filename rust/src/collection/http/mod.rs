@@ -5,4 +5,3 @@ mod map;
 mod tree;
 
 pub use self::map::SpatialIdMap;
-pub use crate::collection::{DiskValue, ValueType};

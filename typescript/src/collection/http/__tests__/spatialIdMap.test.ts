@@ -86,8 +86,17 @@ describe("SpatialIdMap.open の列挙型", () => {
     await expect(SpatialIdMap.open(url, null as never)).rejects.toThrow(
       TypeError,
     );
+    await expect(SpatialIdMap.open(url, new Date() as never)).rejects.toThrow(
+      TypeError,
+    );
     await expect(SpatialIdMap.open(url, [1] as never)).rejects.toThrow(
       TypeError,
     );
+  });
+
+  it("バリアント名が重複している一覧では開けない", async () => {
+    await expect(
+      SpatialIdMap.open(url, ["low", "high", "low"]),
+    ).rejects.toThrow("incompatible");
   });
 });

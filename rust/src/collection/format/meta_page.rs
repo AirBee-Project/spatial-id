@@ -1,4 +1,4 @@
-use super::{Page, PageId, ValueType};
+use super::{Page, PageId, ValueCodec, ValueType};
 use crate::StorageError;
 use alloc::{boxed::Box, string::String, vec::Vec};
 use zerocopy::byteorder::{BigEndian, U16, U64};
@@ -61,6 +61,26 @@ impl MetaPage {
         Ok(Some(latest))
     }
 
+    /// 先頭のヘッダページ群から最新のメタページと [`ValueCodec`] を返す。
+    ///
+    /// 有効なメタページがなければ [`None`] を返す。
+    pub(crate) fn read_header<'a>(
+        header: &'a [Box<Page>],
+        expected: Option<&ValueType>,
+    ) -> Result<Option<(&'a Self, ValueCodec)>, StorageError> {
+        let meta_pages = &header[..header.len().min(Self::PAGE_IDS.len())];
+        let Some(meta) = Self::latest(meta_pages)? else {
+            return Ok(None);
+        };
+        let variants = header
+            .get(VariantsPage::PAGE_ID.0 as usize)
+            .ok_or(StorageError::Corrupt)?;
+        Ok(Some((
+            meta,
+            ValueCodec::new(meta.value_type(variants)?, expected)?,
+        )))
+    }
+
     /// ファイルを作ったときの値の型。列挙型のバリアントの名前は `variants` から読む。
     pub(crate) fn value_type(&self, variants: &Page) -> Result<ValueType, StorageError> {
         let names = variants.try_head_as::<VariantsPage>()?.names()?;
@@ -107,7 +127,12 @@ impl VariantsPage {
 
     /// バリアントの名前を並べる欄のバイト長。
     const NAMES_LEN: usize = Page::CAPACITY - size_of::<U16<BigEndian>>();
+}
 
+// spatial-id-derive の DiskEnum::MAX_VARIANTS_LEN と一致させる
+const _: () = assert!(VariantsPage::NAMES_LEN == 4090);
+
+impl VariantsPage {
     /// 値の型 `value_type` のバリアントの一覧を書いたページ。記録できなければ [`StorageError::Incompatible`] を返す。
     pub(crate) fn encode(value_type: &ValueType) -> Result<Box<Page>, StorageError> {
         if !value_type.is_recordable() {
@@ -133,6 +158,9 @@ impl VariantsPage {
 
     fn names(&self) -> Result<Vec<String>, StorageError> {
         let count = usize::from(self.count.get());
+        if count > 1 << u8::BITS {
+            return Err(StorageError::Corrupt);
+        }
         let mut rest = &self.names[..];
         let mut names = Vec::with_capacity(count);
         for _ in 0..count {
@@ -265,5 +293,15 @@ mod tests {
         let meta = MetaPage::new(0, [None, None], &ValueType::Uint8);
         let variants = VariantsPage::encode(&ValueType::Enum(vec!["low".to_string()])).unwrap();
         assert_eq!(meta.value_type(&variants), Err(StorageError::Corrupt));
+    }
+
+    /// バリアント数が上限 256 を超える VariantsPage は壊れている。
+    #[test]
+    fn variants_page_rejects_count_over_limit() {
+        let page = VariantsPage {
+            count: U16::new(257),
+            names: [0; VariantsPage::NAMES_LEN],
+        };
+        assert_eq!(page.names(), Err(StorageError::Corrupt));
     }
 }

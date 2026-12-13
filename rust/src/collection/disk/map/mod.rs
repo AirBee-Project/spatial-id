@@ -19,7 +19,7 @@ pub struct SpatialIdMap<V> {
 
 impl SpatialIdMap<u8> {
     /// 列挙型のファイルを開き、値をバリアントの番号で読み書きする。番号の名前は [`variants`](Self::variants) で引く。
-    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
+    /// [`DiskValue`](crate::collection::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
     ///
     /// ファイルがなければ、バリアントの一覧が決まらないので作らずに [`StorageError::Io`](crate::StorageError::Io) を返す。
     /// 列挙型でないファイルは [`StorageError::ValueTypeMismatch`](crate::StorageError::ValueTypeMismatch) で開けない。
@@ -33,11 +33,6 @@ impl SpatialIdMap<u8> {
             inner: FlexTreeCore::open(path, None).await?,
         })
     }
-
-    /// ファイルに記録されたバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
-    pub fn variants(&self) -> &[String] {
-        self.inner.variants()
-    }
 }
 
 impl<V: DiskValue> SpatialIdMap<V> {
@@ -49,6 +44,11 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(Self {
             inner: FlexTreeCore::open(path, Some(V::value_type())).await?,
         })
+    }
+
+    /// ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
+    pub fn variants(&self) -> &[String] {
+        self.inner.variants()
     }
 
     /// 空間に値を挿入する。既に値がある場所は上書きされる。

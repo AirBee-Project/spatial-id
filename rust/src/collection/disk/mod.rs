@@ -8,4 +8,3 @@ mod map;
 
 pub use self::map::SpatialIdMap;
 pub use self::{core::Iter, io::IoStats};
-pub use crate::collection::{DiskValue, ValueType};

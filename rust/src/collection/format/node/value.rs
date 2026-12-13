@@ -30,6 +30,14 @@ impl EncodedValue {
     }
 }
 
+#[derive(Debug)]
+struct EnumMap {
+    /// 型の番号からファイルの番号への表。ファイルにないバリアントは [`None`] で、書けない。
+    to_file: Box<[Option<u8>]>,
+    /// [`to_file`](Self::to_file) の逆の表。
+    to_type: Box<[u8]>,
+}
+
 /// 型の値とファイルに記録する [`EncodedValue`] との変換。
 ///
 /// 列挙型では、ファイルを作ったときに記録したバリアントの名前の一覧で番号の意味が決まり、一覧はあとで変えない。
@@ -38,10 +46,8 @@ impl EncodedValue {
 pub(crate) struct ValueCodec {
     /// ファイルに記録された値の型。
     file_type: ValueType,
-    /// 列挙型の、型の番号からファイルの番号への表。ファイルにないバリアントは [`None`] で、書けない。
-    to_file: Box<[Option<u8>]>,
-    /// [`to_file`](Self::to_file) の逆の表。
-    to_type: Box<[u8]>,
+    /// 列挙型のときだけ持つ番号の変換表。
+    enum_map: Option<EnumMap>,
 }
 
 impl ValueCodec {
@@ -78,8 +84,7 @@ impl ValueCodec {
             }
             return Ok(ValueCodec {
                 file_type: found,
-                to_file: Box::default(),
-                to_type: Box::default(),
+                enum_map: None,
             });
         };
         if !file.iter().all(|name| names.contains(name)) {
@@ -94,8 +99,7 @@ impl ValueCodec {
             .collect();
         Ok(ValueCodec {
             file_type: found,
-            to_file,
-            to_type,
+            enum_map: Some(EnumMap { to_file, to_type }),
         })
     }
 
@@ -112,16 +116,15 @@ impl ValueCodec {
         }
     }
 
-    // 列挙型の値は 1 バイトのバリアントの番号なので、そのバイトだけを表で読み替える。
     // 表にない番号は、並びが同じでも通さない。u8 で開いたときは型が範囲を確かめないため
 
     pub(crate) fn encode<V: DiskValue>(&self, value: &V) -> Result<EncodedValue, StorageError> {
         let encoded = EncodedValue::encode(value)?;
-        if !matches!(self.file_type, ValueType::Enum(_)) {
+        let Some(map) = &self.enum_map else {
             return Ok(encoded);
-        }
+        };
         match encoded.as_bytes() {
-            &[index] => self
+            &[index] => map
                 .to_file
                 .get(usize::from(index))
                 .copied()
@@ -133,12 +136,12 @@ impl ValueCodec {
     }
 
     pub(crate) fn decode<V: DiskValue>(&self, value: &EncodedValue) -> Result<V, StorageError> {
-        if !matches!(self.file_type, ValueType::Enum(_)) {
+        let Some(map) = &self.enum_map else {
             return V::decode(value.as_bytes());
-        }
+        };
         match value.as_bytes() {
             &[index] => {
-                let index = self.to_type.get(usize::from(index));
+                let index = map.to_type.get(usize::from(index));
                 V::decode(&[*index.ok_or(StorageError::Corrupt)?])
             }
             _ => Err(StorageError::Corrupt),

@@ -4,7 +4,8 @@ mod persist;
 mod query;
 
 use crate::RangeId;
-use crate::collection::disk::{DiskValue, SpatialIdMap as DiskMap};
+use crate::collection::DiskValue;
+use crate::collection::disk::SpatialIdMap as DiskMap;
 use crate::collection::mem::SpatialIdMap as MemMap;
 
 /// ディスク版の全件を、メモリ版の `iter` と比べられる形で読み出す。

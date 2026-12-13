@@ -7,7 +7,7 @@ use crate::query::QueryNode;
 use crate::value::{Failure, Value};
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use js_sys::{Array, Promise, RangeError, TypeError};
-use spatial_id::collection::http::{self, ValueType};
+use spatial_id::collection::{DiskValue, ValueType, http};
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
 use spatial_id::{RangeId, StorageError};
@@ -19,7 +19,7 @@ use wasm_bindgen_futures::future_to_promise;
 /// ファイルの値を JS の値に直す方法。値の型を開くときにしか決められないので、値として持つ。
 trait Decode: Send + Sync + 'static {
     /// ファイルから読む Rust の型。
-    type Disk: http::DiskValue + SafeValue + 'static;
+    type Disk: DiskValue + SafeValue + 'static;
 
     fn to_value(&self, value: Self::Disk) -> Result<Value, JsValue>;
 
@@ -47,7 +47,7 @@ trait Decode: Send + Sync + 'static {
     }
 }
 
-// JS のプリミティブで表せる型は、型だけで直し方が決まる
+// EnumNames だけ実行時に名前一覧を持つため、プリミティブ側は PhantomData に実装して Remote<D> で統一する
 macro_rules! integer_decode {
     ($($t:ty),*) => {$(
         impl Decode for PhantomData<$t> {
@@ -271,7 +271,7 @@ impl HttpSpatialIdMap {
     pub async fn open(url: String, value_type: String) -> Result<HttpSpatialIdMap, JsValue> {
         async fn open<V>(url: String) -> Result<Arc<dyn RemoteMap>, JsValue>
         where
-            V: http::DiskValue + SafeValue + 'static,
+            V: DiskValue + SafeValue + 'static,
             PhantomData<V>: Decode<Disk = V>,
         {
             let map = http::SpatialIdMap::open(url).await.map_err(to_js_error)?;
@@ -308,17 +308,24 @@ impl HttpSpatialIdMap {
             .await
             .map_err(to_js_error)?;
         // TS の値の型は variants から決まるので、ファイルにそれ以外の名前があると型に収まらない値を返してしまう
-        if let Some(variants) = variants
-            && !map.variants().iter().all(|name| variants.contains(name))
-        {
-            return Err(to_js_error(
-                StorageError::ValueTypeMismatch {
-                    expected: ValueType::Enum(variants),
-                    found: ValueType::Enum(map.variants().to_vec()),
-                }
-                .into(),
-            )
-            .into());
+        if let Some(variants) = variants {
+            let duplicated = variants
+                .iter()
+                .enumerate()
+                .any(|(i, name)| variants[..i].contains(name));
+            if duplicated {
+                return Err(to_js_error(StorageError::Incompatible.into()).into());
+            }
+            if !map.variants().iter().all(|name| variants.contains(name)) {
+                return Err(to_js_error(
+                    StorageError::ValueTypeMismatch {
+                        expected: ValueType::Enum(variants),
+                        found: ValueType::Enum(map.variants().to_vec()),
+                    }
+                    .into(),
+                )
+                .into());
+            }
         }
         let names = map
             .variants()
