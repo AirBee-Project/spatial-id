@@ -2,15 +2,15 @@
 //!
 //! 読み出しはすべて Promise を返す。開いたコレクションは `Arc` で持ち、読み出し中の Promise と共有する。
 
-use crate::codec::{Encode, decode, decode_intervals, encode_entries, encode_ids, to_js_error};
+use crate::codec::{Encode, decode, decode_intervals, encode_entries, to_js_error};
 use crate::query::QueryNode;
 use crate::value::{Failure, Value};
 use futures_util::future::{FutureExt, LocalBoxFuture};
-use js_sys::{Array, Float64Array, Promise, RangeError, TypeError};
-use spatial_id::collection::{SpatialIdIter, http};
+use js_sys::{Array, Promise, RangeError, TypeError};
+use spatial_id::RangeId;
+use spatial_id::collection::http;
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
-use spatial_id::{FlexId, RangeId};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
@@ -261,89 +261,6 @@ impl HttpSpatialIdMap {
     pub fn count(&self) -> Promise {
         let count = self.0.clone().fetch_count();
         future_to_promise(count.map(|r| r.map(|n| JsValue::from(n as f64))))
-    }
-
-    #[wasm_bindgen(js_name = isEmpty)]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-#[wasm_bindgen]
-pub struct HttpSpatialIdSet(Arc<http::SpatialIdSet>);
-
-impl HttpSpatialIdSet {
-    fn encode(found: SpatialIdIter<impl Iterator<Item = FlexId>>) -> Float64Array {
-        Float64Array::from(encode_ids(found.flex_ids()).as_slice())
-    }
-
-    fn fetch(&self, id: &[f64], overlapping: bool) -> Result<Promise, JsError> {
-        let (set, id) = (self.0.clone(), decode(id)?);
-        Ok(future_to_promise(async move {
-            let ids = if overlapping {
-                Self::encode(set.get_overlapping(id).await.map_err(to_js_error)?)
-            } else {
-                Self::encode(set.get(id).await.map_err(to_js_error)?)
-            };
-            Ok(ids.into())
-        }))
-    }
-}
-
-#[wasm_bindgen]
-impl HttpSpatialIdSet {
-    pub async fn open(url: String) -> Result<HttpSpatialIdSet, JsValue> {
-        let set = http::SpatialIdSet::open(url).await.map_err(to_js_error)?;
-        Ok(Self(Arc::new(set)))
-    }
-
-    #[wasm_bindgen(unchecked_return_type = "Promise<Float64Array>")]
-    pub fn get(&self, id: &[f64]) -> Result<Promise, JsError> {
-        self.fetch(id, false)
-    }
-
-    #[wasm_bindgen(js_name = getOverlapping, unchecked_return_type = "Promise<Float64Array>")]
-    pub fn get_overlapping(&self, id: &[f64]) -> Result<Promise, JsError> {
-        self.fetch(id, true)
-    }
-
-    #[wasm_bindgen(
-        js_name = reconstructedTimeRanges,
-        unchecked_return_type = "Promise<Float64Array>"
-    )]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Promise, JsError> {
-        let (set, intervals) = (self.0.clone(), decode_intervals(allowed_intervals)?);
-        Ok(future_to_promise(async move {
-            let ranges = set
-                .reconstructed_time_ranges(intervals.as_ref())
-                .await
-                .map_err(to_js_error)?;
-            Ok(Float64Array::from(encode_ids(ranges).as_slice()).into())
-        }))
-    }
-
-    #[wasm_bindgen(js_name = flatSingleIds, unchecked_return_type = "Promise<Float64Array>")]
-    pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Promise, JsError> {
-        let (set, intervals) = (self.0.clone(), decode_intervals(allowed_intervals)?);
-        Ok(future_to_promise(async move {
-            let ids = set
-                .flat_single_ids(intervals.as_ref())
-                .await
-                .map_err(to_js_error)?;
-            Ok(Float64Array::from(encode_ids(ids).as_slice()).into())
-        }))
-    }
-
-    #[wasm_bindgen(unchecked_return_type = "Promise<number>")]
-    pub fn count(&self) -> Promise {
-        let set = self.0.clone();
-        future_to_promise(async move {
-            let n = set.count().await.map_err(to_js_error)?;
-            Ok(JsValue::from(n as f64))
-        })
     }
 
     #[wasm_bindgen(js_name = isEmpty)]

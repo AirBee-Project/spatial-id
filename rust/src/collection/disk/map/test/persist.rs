@@ -2,6 +2,18 @@ use super::{TempFile, entries, mem_entries};
 use crate::collection::{disk::SpatialIdMap as DiskMap, mem::SpatialIdMap as MemMap};
 use crate::{Error, SingleId, StorageError};
 
+/// 開いているファイルは、ほかのハンドルから開けない。
+#[compio::test]
+async fn rejects_locked_file() {
+    let file = TempFile::new();
+    let map = DiskMap::<u8>::open(&file.0).await.unwrap();
+    assert!(matches!(
+        DiskMap::<u8>::open(&file.0).await,
+        Err(Error::Storage(StorageError::Locked))
+    ));
+    map.close().await.unwrap();
+}
+
 /// abort は最後のコミット以降の変更を捨て、そのあとの変更とコミットは続けられる。
 #[compio::test]
 async fn abort_discards_changes_after_last_commit() {

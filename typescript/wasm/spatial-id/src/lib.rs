@@ -15,7 +15,7 @@ mod value;
 static ALLOCATOR: talc::wasm_sharded::ShardedTalc = talc::wasm_sharded::ShardedTalc::new();
 
 pub use geometry::*;
-pub use http::{HttpSpatialIdMap, HttpSpatialIdSet};
+pub use http::HttpSpatialIdMap;
 pub use map::SpatialIdMap;
 pub use query::Query;
 pub use set::SpatialIdSet;
