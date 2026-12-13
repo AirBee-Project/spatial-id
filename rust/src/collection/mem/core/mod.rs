@@ -1,6 +1,5 @@
-use crate::collection::time_reconstruct;
 use crate::id::flex_id::ops::OverlapTargets;
-use crate::{AllowedIntervals, FlexId, RangeId, Side, SingleId, SpatialId, ZoomLevel};
+use crate::{FlexId, RangeId, Side, SpatialId, ZoomLevel};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -251,45 +250,6 @@ impl<V> FlexTreeCore<V> {
         } else {
             (&mut self.upper_root, FlexId::UPPER_MAX)
         }
-    }
-}
-
-impl<V: PartialEq> FlexTreeCore<V> {
-    /// 時間方向に隣接する同値の [`FlexId`] を結合した [`RangeId`] と値を返す。**ズームレベルは変えない**。
-    ///
-    /// `allowed_intervals` が [`None`] なら、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1区間になる。
-    /// [`AllowedIntervals`] を渡すと、その候補のうち区間を割り切る最も粗い単位で表す。
-    ///
-    /// [`iter`](Self::iter) が返す [FlexId] は時間を2の冪乗の秒数を持つ `TimeSegment` として持つので、
-    /// `1800` 秒のような単位で入れた ID も、こちらなら元の表記で取り出せる。
-    pub fn reconstructed_time_ranges<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = (RangeId, &'a V)> + 'a {
-        let has_temporal_split = [&self.upper_root, &self.lower_root]
-            .into_iter()
-            .flatten()
-            .any(|root| root.split_dimensions().contains(crate::Dimension::T));
-        time_reconstruct::reconstruct(self.iter(), has_temporal_split, allowed_intervals)
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub fn flat_single_ids<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = (SingleId, &'a V)> + 'a {
-        let max_z = self.max_zoomlevel().unwrap_or(ZoomLevel::MIN).get();
-        self.reconstructed_time_ranges(allowed_intervals)
-            .flat_map(move |(range, value)| {
-                let range = if range.z() == max_z {
-                    range
-                } else {
-                    range
-                        .spatial_children_at_zoom(max_z)
-                        .expect("全体の最大ズームレベルは各RangeIdのズーム以上")
-                };
-                range.single_ids().map(move |id| (id, value))
-            })
     }
 }
 

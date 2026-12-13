@@ -70,18 +70,6 @@ impl AllowedIntervals {
     /// `{`[`WHOLE`](Interval::WHOLE)`,` [`DAY`](Interval::DAY)`,` [`HOUR`](Interval::HOUR)`,`
     /// [`MINUTE`](Interval::MINUTE)`,` [`SECOND`](Interval::SECOND)`}`。
     ///
-    /// # なぜ `&'static` を返すのか
-    ///
-    /// 読み出し API（[`crate::SpatialIdSet::reconstructed_time_ranges`] など）へ
-    /// **一時値のまま直接渡せる**ようにするためである。所有値を返していた頃は
-    ///
-    /// ```text
-    /// let ids = set.reconstructed_time_ranges(Some(&AllowedIntervals::calendar()));  // 一時値のライフタイムが文末で切れる
-    /// ```
-    ///
-    /// が書けず、コレクションごとに `range_ids_calendar()` のような専用メソッドを追加して
-    /// 内側で `collect` する必要があった（＝遅延評価が失われていた）。
-    ///
     /// ```
     /// # use spatial_id::time::{AllowedIntervals, Interval};
     /// let intervals = AllowedIntervals::calendar();
@@ -246,75 +234,26 @@ mod collection_api {
         }
 
         // 既定は gcd なので「7200 秒 × 1 区間」。
-        let natural: Vec<_> = set
-            .reconstructed_time_ranges(None)
-            .map(|r| r.to_string())
-            .collect();
+        let natural: Vec<_> = set.iter().map(|r| r.to_string()).collect();
         assert_eq!(natural, ["12/0/3638/1614_7200/0"]);
 
         // 暦に正規化すると「3600 秒 × 2 区間」。
         let calendar: Vec<_> = set
-            .reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_relabel(AllowedIntervals::calendar())
             .map(|r| r.to_string())
             .collect();
         assert_eq!(calendar, ["12/0/3638/1614_3600/0:1"]);
 
         // 秒区間はどの表現でも変わらない。
         assert_eq!(
-            set.reconstructed_time_ranges(None)
-                .next()
-                .unwrap()
-                .seconds_range(),
-            set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            set.iter().next().unwrap().seconds_range(),
+            set.iter()
+                .time_relabel(AllowedIntervals::calendar())
                 .next()
                 .unwrap()
                 .seconds_range()
         );
-    }
-
-    /// `AllowedIntervals::calendar()` は `&'static` なので、一時値のまま渡しても
-    /// 戻り値のイテレータを束縛できる（所有値を返していた頃は書けなかった形）。
-    #[test]
-    fn calendar_can_be_passed_inline_and_the_iterator_outlives_it() {
-        let mut set = SpatialIdSet::new();
-        for id in two_hours() {
-            set.insert(id);
-        }
-
-        let iter = set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()));
-        let got: Vec<_> = iter.map(|r| r.to_string()).collect();
-        assert_eq!(got, ["12/0/3638/1614_3600/0:1"]);
-
-        // 一時値の候補集合でも同じ（`intervals` は `&self` とライフタイムを共有しない）。
-        let intervals = AllowedIntervals::new([Interval::MINUTE]);
-        let iter = set.reconstructed_time_ranges(Some(&intervals));
-        assert_eq!(iter.count(), 1);
-    }
-
-    /// 時間を持たない木では、候補集合を渡しても遅延イテレータのまま返る。
-    ///
-    /// 候補集合を一時値として渡せなかった頃は、公開側で `collect::<Vec<_>>()` して
-    /// 借用を切っていたため、時間を持たない木でも全葉が先行して積まれていた。
-    /// `Vec::into_iter` は要素数を正確に申告するので、`size_hint` の下限が `0` のままで
-    /// あることを見れば `collect` の再導入を検出できる。
-    #[test]
-    fn reading_a_time_free_tree_does_not_materialise() {
-        let mut set = SpatialIdSet::new();
-        for x in 0..32u32 {
-            set.insert(SingleId::new(20, 0, x * 2, 0).unwrap());
-        }
-        assert_eq!(set.count(), 32);
-
-        for hint in [
-            set.reconstructed_time_ranges(None).size_hint(),
-            set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
-                .size_hint(),
-            set.flat_single_ids(None).size_hint(),
-            set.flat_single_ids(Some(AllowedIntervals::calendar()))
-                .size_hint(),
-        ] {
-            assert_eq!(hint, (0, None), "先行して全件を積んでいる");
-        }
     }
 
     #[test]
@@ -325,26 +264,29 @@ mod collection_api {
         }
 
         let got: Vec<_> = table
-            .reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_relabel(AllowedIntervals::calendar())
             .map(|(r, v)| (r.to_string(), *v))
             .collect();
         assert_eq!(got, [("12/0/3638/1614_3600/0:1".into(), 7u32)]);
     }
 
-    /// `flat_single_ids` 側でも単位を選べる。暦にすると2区間なので2件へ展開される。
+    /// `single_ids` も選んだ単位で展開する。暦にすると2区間なので2件へ展開される。
     #[test]
-    fn flat_single_ids_honours_the_unit() {
+    fn single_ids_honour_the_unit() {
         let mut set = SpatialIdSet::new();
         for id in two_hours() {
             set.insert(id);
         }
 
         // 既定（gcd, 7200秒 × 1区間）は1件。
-        assert_eq!(set.flat_single_ids(None).count(), 1);
+        assert_eq!(set.iter().single_ids().count(), 1);
 
         // 暦（3600秒 × 2区間）は2件へ展開される。
         let calendar: Vec<_> = set
-            .flat_single_ids(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_relabel(AllowedIntervals::calendar())
+            .single_ids()
             .map(|s| s.to_string())
             .collect();
         assert_eq!(calendar, ["12/0/3638/1614_3600/0", "12/0/3638/1614_3600/1"]);
@@ -360,8 +302,9 @@ mod collection_api {
         set.insert(SingleId::new(12, 0, 3638, 1614).unwrap());
 
         for got in [
-            set.reconstructed_time_ranges(None).next().unwrap(),
-            set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            set.iter().next().unwrap(),
+            set.iter()
+                .time_relabel(AllowedIntervals::calendar())
                 .next()
                 .unwrap(),
         ] {
@@ -382,15 +325,13 @@ mod collection_api {
         set.insert(original);
 
         assert_eq!(
-            set.reconstructed_time_ranges(None)
-                .next()
-                .unwrap()
-                .to_string(),
+            set.iter().next().unwrap().to_string(),
             "12/0/3638/1614_1800/809712"
         );
         // 1800 は暦の候補に無いので、割り切れる最も粗い候補＝分になる。
         let calendar = set
-            .reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_relabel(AllowedIntervals::calendar())
             .next()
             .unwrap();
         assert_eq!(calendar.i(), Interval::MINUTE);

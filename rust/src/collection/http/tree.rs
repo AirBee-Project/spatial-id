@@ -1,10 +1,9 @@
 use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId,
 };
-use crate::collection::time_reconstruct;
-use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
+use crate::id::flex_id::ops::OverlapTargets;
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
-use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, StorageError, ZoomLevel};
+use crate::{Error, FlexId, RangeId, StorageError, ZoomLevel};
 use alloc::{boxed::Box, vec::Vec};
 use core::{fmt, iter, marker::PhantomData, ops::Range};
 use futures_util::future::try_join_all;
@@ -114,46 +113,18 @@ impl<V: DiskValue> RemoteTree<V> {
         Ok(found)
     }
 
-    pub(super) async fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<Vec<(RangeId, V)>, Error> {
-        let mut rows = Vec::new();
+    /// 値を持つ全ての領域と値を Z-order 昇順で返す。
+    pub(super) async fn entries(&self) -> Result<Vec<(FlexId, V)>, Error> {
+        let mut found = Vec::new();
         self.visit_leaves(
             |_| true,
             |id, value| {
-                rows.push((id, value));
+                found.push((id, V::decode(value.as_bytes())?));
                 Ok(())
             },
         )
         .await?;
-        let has_temporal_split = rows.iter().any(|(id, _)| {
-            id.finer_dimensions_than(&FlexId::ROOTS[id.root_index()])
-                .contains(Dimension::T)
-        });
-        time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
-            .map(|(range, value)| Ok((range, V::decode(value.as_bytes())?)))
-            .collect()
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub(super) async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl Iterator<Item = (SingleId, V)> + use<V>, Error> {
-        let ranges = self.reconstructed_time_ranges(allowed_intervals).await?;
-        let max_z = ranges.iter().map(|(range, _)| range.z()).max();
-        Ok(ranges.into_iter().flat_map(move |(range, value)| {
-            let max_z = max_z.expect("要素があれば最大ズームレベルがある");
-            let range = if range.z() == max_z {
-                range
-            } else {
-                range
-                    .spatial_children_at_zoom(max_z)
-                    .expect("全体の最大ズームレベルは各RangeIdのズーム以上")
-            };
-            range.single_ids().map(move |id| (id, value.clone()))
-        }))
+        Ok(found)
     }
 
     /// 空かどうかを返す。

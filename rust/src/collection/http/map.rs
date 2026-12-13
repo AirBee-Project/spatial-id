@@ -2,9 +2,8 @@ use super::set::SpatialIdSet;
 use super::tree::RemoteTree;
 use crate::collection::{SpatialIdIter, format::DiskValue};
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
-use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{Error, FlexId, RangeId, SpatialId, ZoomLevel};
 use alloc::vec;
-use core::iter::FusedIterator;
 use reqwest::{Client, IntoUrl};
 
 /// HTTP で読む、disk 形式の空間IDごとに値を持つマップ。
@@ -56,23 +55,9 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(SpatialIdIter::new(found.into_iter()))
     }
 
-    pub async fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl ExactSizeIterator<Item = (RangeId, V)> + FusedIterator + use<V>, Error> {
-        let ranges = self
-            .inner
-            .reconstructed_time_ranges(allowed_intervals)
-            .await?;
-        Ok(ranges.into_iter())
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、マップ全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl Iterator<Item = (SingleId, V)> + use<V>, Error> {
-        self.inner.flat_single_ids(allowed_intervals).await
+    /// マップに保持されているすべての空間と値のペアを返す。
+    pub async fn iter(&self) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
+        Ok(SpatialIdIter::new(self.inner.entries().await?.into_iter()))
     }
 
     /// 保持している [`FlexId`] の総数を返す。

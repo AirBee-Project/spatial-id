@@ -1,9 +1,8 @@
 use crate::collection::SpatialIdIter;
 use crate::collection::disk::{IoStats, core::FlexTreeCore, core::Iter};
 use crate::collection::format::{DiskValue, EncodedValue};
-use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{Error, FlexId, SpatialId, ZoomLevel};
 use alloc::vec;
-use core::iter::FusedIterator;
 use std::path::Path;
 
 mod impls;
@@ -64,25 +63,6 @@ impl<V: DiskValue> SpatialIdMap<V> {
     ) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
         let found = self.inner.get_overlapping([target]).await?;
         Ok(SpatialIdIter::new(found.into_iter()))
-    }
-
-    pub async fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl ExactSizeIterator<Item = (RangeId, V)> + FusedIterator + use<V>, Error> {
-        let ranges = self
-            .inner
-            .reconstructed_time_ranges(allowed_intervals)
-            .await?;
-        Ok(ranges.into_iter())
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、マップ全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl Iterator<Item = (SingleId, V)> + use<V>, Error> {
-        self.inner.flat_single_ids(allowed_intervals).await
     }
 
     /// ここまでの変更をファイルに残す。

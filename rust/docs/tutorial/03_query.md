@@ -21,7 +21,7 @@ let high: SpatialIdMap<_> = map
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, v) in high.flat_single_ids(None) {
+for (id, v) in high.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -51,7 +51,7 @@ for (id, v) in high.flat_single_ids(None) {
 # map.insert(SingleId::new(20, 9, 931391, 412900)?, 100);
 let target = SingleId::new(20, 9, 931390, 412900)?;
 let part: SpatialIdMap<_> = map.query().get(target).collect::<Result<_, _>>()?;
-for (id, v) in part.flat_single_ids(None) {
+for (id, v) in part.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -83,7 +83,7 @@ map.insert(SingleId::new(20, 9, 931389, 412900)?, 30);
 // ズームレベル 20 で東に2個ずらす
 let moved: SpatialIdMap<_> = map.query().shift_x(20, 2).get(..).collect::<Result<_, _>>()?;
 
-for (id, _) in moved.flat_single_ids(None) {
+for (id, _) in moved.iter().single_ids() {
     println!("{id},");
 }
 # Ok(())
@@ -119,7 +119,7 @@ let extruded: SpatialIdMap<_> = map
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, _) in extruded.flat_single_ids(None) {
+for (id, _) in extruded.iter().single_ids() {
     println!("{id},");
 }
 # Ok(())
@@ -159,7 +159,7 @@ let spread: SpatialIdMap<_> = map
     .get(..)
     .collect::<Result<_, _>>()?;
 
-let values: Vec<u32> = spread.flat_single_ids(None).map(|(_, v)| *v).collect();
+let values: Vec<u32> = spread.iter().single_ids().map(|(_, v)| *v).collect();
 println!("{values:?}");
 # Ok(())
 # }
@@ -194,7 +194,7 @@ let coarse: SpatialIdMap<_> = map
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, v) in coarse.flat_single_ids(None) {
+for (id, v) in coarse.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -229,7 +229,7 @@ b.insert(SingleId::new(20, 9, 931390, 412900)?, 5);
 // 重なった 931390 は 80 + 5 = 85 になる
 let merged: SpatialIdMap<_> = a.query().merge(b, Sum).get(..).collect::<Result<_, _>>()?;
 
-let values: Vec<u32> = merged.flat_single_ids(None).map(|(_, v)| *v).collect();
+let values: Vec<u32> = merged.iter().single_ids().map(|(_, v)| *v).collect();
 println!("{values:?}");
 # Ok(())
 # }

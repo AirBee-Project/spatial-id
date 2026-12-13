@@ -146,15 +146,15 @@ impl<V: Primitive> RemoteMap for http::SpatialIdMap<V> {
         flat: bool,
     ) -> LocalBoxFuture<'static, Result<Array, JsValue>> {
         async move {
-            let intervals = intervals.as_ref();
+            let iter = self.iter().await.map_err(to_js_error)?;
+            let iter = match &intervals {
+                Some(units) => iter.time_relabel(units),
+                None => iter,
+            };
             if flat {
-                V::encode_entries(self.flat_single_ids(intervals).await.map_err(to_js_error)?)
+                V::encode_entries(iter.single_ids())
             } else {
-                V::encode_entries(
-                    self.reconstructed_time_ranges(intervals)
-                        .await
-                        .map_err(to_js_error)?,
-                )
+                V::encode_entries(iter)
             }
         }
         .boxed_local()
@@ -317,11 +317,12 @@ impl HttpSpatialIdSet {
     ) -> Result<Promise, JsError> {
         let (set, intervals) = (self.0.clone(), decode_intervals(allowed_intervals)?);
         Ok(future_to_promise(async move {
-            let ranges = set
-                .reconstructed_time_ranges(intervals.as_ref())
-                .await
-                .map_err(to_js_error)?;
-            Ok(Float64Array::from(encode_ids(ranges).as_slice()).into())
+            let iter = set.iter().await.map_err(to_js_error)?;
+            let ranges = match &intervals {
+                Some(units) => encode_ids(iter.time_relabel(units)),
+                None => encode_ids(iter),
+            };
+            Ok(Float64Array::from(ranges.as_slice()).into())
         }))
     }
 
@@ -329,11 +330,12 @@ impl HttpSpatialIdSet {
     pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Promise, JsError> {
         let (set, intervals) = (self.0.clone(), decode_intervals(allowed_intervals)?);
         Ok(future_to_promise(async move {
-            let ids = set
-                .flat_single_ids(intervals.as_ref())
-                .await
-                .map_err(to_js_error)?;
-            Ok(Float64Array::from(encode_ids(ids).as_slice()).into())
+            let iter = set.iter().await.map_err(to_js_error)?;
+            let ids = match &intervals {
+                Some(units) => encode_ids(iter.time_relabel(units).single_ids()),
+                None => encode_ids(iter.single_ids()),
+            };
+            Ok(Float64Array::from(ids.as_slice()).into())
         }))
     }
 

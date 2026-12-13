@@ -83,18 +83,20 @@ impl SpatialIdMap {
         &self,
         allowed_intervals: Option<Vec<f64>>,
     ) -> Result<Array, JsError> {
-        let allowed_intervals = decode_intervals(allowed_intervals)?;
-        Ok(encode_entries(
-            self.0.reconstructed_time_ranges(allowed_intervals.as_ref()),
-        ))
+        let iter = self.0.iter();
+        Ok(match decode_intervals(allowed_intervals)? {
+            Some(units) => encode_entries(iter.time_relabel(&units)),
+            None => encode_entries(iter),
+        })
     }
 
     #[wasm_bindgen(js_name = flatSingleIds, unchecked_return_type = "[Float64Array, unknown[]]")]
     pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Array, JsError> {
-        let allowed_intervals = decode_intervals(allowed_intervals)?;
-        Ok(encode_entries(
-            self.0.flat_single_ids(allowed_intervals.as_ref()),
-        ))
+        let iter = self.0.iter();
+        Ok(match decode_intervals(allowed_intervals)? {
+            Some(units) => encode_entries(iter.time_relabel(&units).single_ids()),
+            None => encode_entries(iter.single_ids()),
+        })
     }
 
     pub fn union(&self, other: &SpatialIdMap) -> SpatialIdMap {

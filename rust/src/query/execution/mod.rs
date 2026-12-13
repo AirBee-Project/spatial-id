@@ -1,5 +1,6 @@
 use super::Query;
 use super::query_iter::{BoxFuture, QueryIter};
+use crate::collection::{SpatialIdIter, SpatialIdRows};
 use crate::query::{QueryNode, ReadMode, SafeValue};
 use crate::{Error, RangeId};
 use alloc::boxed::Box;
@@ -44,11 +45,11 @@ impl<V: SafeValue + 'static> QueryNode<V> {
 impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// Query を評価し、`targets` の中にある部分を返す。
     ///
-    /// 戻り値の [`QueryOutput`] は `Result<(RangeId, V), Error>` を返す列で、
+    /// 戻り値の [`SpatialIdIter`] は `Result<(RangeId, V), Error>` を返す列で、
     /// 評価は最初の要素を読むときに始まり、読んだ分だけ進む。
-    /// 木が保持する [`FlexId`](crate::FlexId) のまま受け取るには [`QueryOutput::flex_ids`]、
-    /// 各要素を [`SingleId`](crate::SingleId) へ展開するには [`QueryOutput::single_ids`] を使う。
+    /// 時間方向の結合や、[`FlexId`](crate::FlexId)・[`SingleId`](crate::SingleId) での受け取り方は [`SpatialIdIter`] と同じ。
     /// まとめて受け取るには、受け取るコレクションへ [`Iterator::collect`] で集める。
+    /// 時間の結合が要らなければ、[`flex_ids`](SpatialIdIter::flex_ids) から集めると結合の手間を省ける。
     ///
     /// # 評価する範囲の指定
     ///
@@ -226,8 +227,8 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     ///
     /// # 借用
     ///
-    /// [`QueryOutput`] は Query を借用する。1つの式や `for` 文の中で使うならそのまま書けるが、
-    /// [`QueryOutput`] を変数に取っておくときは、先に Query を変数に束縛する。
+    /// 戻り値は Query を借用する。1つの式や `for` 文の中で使うならそのまま書けるが、
+    /// 戻り値を変数に取っておくときは、先に Query を変数に束縛する。
     ///
     /// ```
     /// # use spatial_id::collection::mem::SpatialIdMap;
@@ -239,8 +240,11 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// ```
     ///
     /// 評価を途中で打ち切るには、読むのをやめるか、[`Stream`](futures_util::Stream) として読んでいるなら drop する。
-    pub fn get(&self, targets: impl IntoTargets) -> QueryOutput<'_, V, M> {
-        QueryOutput::new(&self.0, targets.into_targets(), true)
+    pub fn get(&self, targets: impl IntoTargets) -> SpatialIdIter<QueryOutput<'_, V, M>>
+    where
+        for<'a> QueryOutput<'a, V, M>: SpatialIdRows,
+    {
+        SpatialIdIter::new(QueryOutput::new(&self.0, targets.into_targets(), true))
     }
 
     /// [`get`](Self::get) と同じく評価するが、返す要素を `targets` で切り取らない。
@@ -259,8 +263,11 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
-    pub fn get_overlapping(&self, targets: impl IntoTargets) -> QueryOutput<'_, V, M> {
-        QueryOutput::new(&self.0, targets.into_targets(), false)
+    pub fn get_overlapping(&self, targets: impl IntoTargets) -> SpatialIdIter<QueryOutput<'_, V, M>>
+    where
+        for<'a> QueryOutput<'a, V, M>: SpatialIdRows,
+    {
+        SpatialIdIter::new(QueryOutput::new(&self.0, targets.into_targets(), false))
     }
 }
 

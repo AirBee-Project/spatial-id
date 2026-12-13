@@ -35,11 +35,11 @@ async fn basic_operations_match_mem_set() {
         mem.get_overlapping(s1).collect::<Vec<_>>()
     );
     assert_eq!(
-        disk.flat_single_ids(None)
-            .await
-            .unwrap()
+        disk.iter()
+            .single_ids()
+            .map(Result::unwrap)
             .collect::<Vec<_>>(),
-        mem.flat_single_ids(None).collect::<Vec<_>>()
+        mem.iter().single_ids().collect::<Vec<_>>()
     );
 
     let expected: Vec<RangeId> = mem.iter().collect();

@@ -11,7 +11,7 @@ pub mod mem;
 pub(crate) mod time_reconstruct;
 
 pub use self::format::DiskValue;
-pub use self::iter::{SpatialIdItem, SpatialIdIter};
+pub use self::iter::{SpatialIdItem, SpatialIdIter, SpatialIdRows};
 
 #[cfg(test)]
 #[allow(unused_imports)]

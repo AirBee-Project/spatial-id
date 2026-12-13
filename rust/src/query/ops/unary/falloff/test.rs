@@ -9,7 +9,8 @@ use crate::{SingleId, Source, SpatialIdMap};
 /// z=20, f=0, y=0 に固定した行から `x -> value` の対応を取り出す。
 fn row(table: &SpatialIdMap<i32>) -> BTreeMap<u32, i32> {
     table
-        .flat_single_ids(None)
+        .iter()
+        .single_ids()
         .filter(|(sid, _)| sid.f() == 0 && sid.y() == 0)
         .map(|(sid, v)| (sid.x(), *v))
         .collect()

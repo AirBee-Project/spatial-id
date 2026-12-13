@@ -14,7 +14,7 @@ impl<T: PartialEq + Clone + Send + Sync> SafeValue for T {}
 ///
 /// 同期でも読めるなら [`Mode`](Self::Mode) を [`ReadSync`] にして [`SyncSource`] も実装する。
 /// ネットワーク越しに読むなど、非同期でしか読めないなら [`ReadAsync`] にする。
-/// [`ReadAsync`] の入力源を含む [`Query`] は、[`QueryOutput`](crate::query::QueryOutput) を [`Stream`](futures_util::Stream) として読む方法でしか評価できない。
+/// [`ReadAsync`] の入力源を含む [`Query`] は、[`Query::get`](crate::query::Query::get) などの結果を [`Stream`](futures_util::Stream) として読む方法でしか評価できない。
 ///
 /// 返す列は [`QueryIter`] の制約を満たす。
 /// [`QueryIter`] を作る `QueryIter::from_ordered` は `unstable` feature でだけ公開されるので、

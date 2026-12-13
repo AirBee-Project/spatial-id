@@ -1,5 +1,5 @@
 use crate::collection::{SpatialIdIter, disk::IoStats, disk::core::FlexTreeCore};
-use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{Error, FlexId, SpatialId, ZoomLevel};
 use core::iter::FusedIterator;
 use std::path::Path;
 
@@ -67,26 +67,6 @@ impl SpatialIdSet {
     /// 集合の内部にあるすべての [`FlexId`] のうち、最大のズームレベル値を返す。空なら [`None`]。
     pub async fn max_zoomlevel(&self) -> Result<Option<ZoomLevel>, Error> {
         self.inner.max_zoomlevel().await
-    }
-
-    pub async fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl ExactSizeIterator<Item = RangeId> + FusedIterator + use<>, Error> {
-        let ranges = self
-            .inner
-            .reconstructed_time_ranges(allowed_intervals)
-            .await?;
-        Ok(ranges.into_iter().map(|(range, ())| range))
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、集合全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl Iterator<Item = SingleId> + use<>, Error> {
-        let singles = self.inner.flat_single_ids(allowed_intervals).await?;
-        Ok(singles.map(|(id, ())| id))
     }
 
     /// ここまでの変更をファイルに残す。

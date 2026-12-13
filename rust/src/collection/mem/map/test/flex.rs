@@ -18,10 +18,20 @@ mod tests {
             .collect()
     }
 
+    /// 返す要素のうち最も高いズームレベルにそろえて展開する。
     fn as_single(items: Vec<(FlexId, i32)>) -> Vec<(SingleId, i32)> {
-        items
+        let ranges = as_range(items);
+        let max_z = ranges
+            .iter()
+            .map(|(id, _)| id.z())
+            .max()
+            .unwrap_or_default();
+        ranges
             .into_iter()
-            .flat_map(|(id, v)| id.single_ids().map(move |s| (s, v)))
+            .flat_map(|(id, v)| {
+                let id = id.spatial_children_at_zoom(max_z).unwrap();
+                id.single_ids().map(move |s| (s, v))
+            })
             .collect()
     }
 
@@ -36,7 +46,6 @@ mod tests {
         let single: Vec<_> = table.iter().single_ids().map(|(id, v)| (id, *v)).collect();
         assert_eq!(range, as_range(flex.clone()));
         assert_eq!(single, as_single(flex));
-        assert_eq!(table.iter().len(), table.count());
         assert_eq!(table.iter().flex_ids().len(), table.count());
 
         let flex: Vec<_> = table
