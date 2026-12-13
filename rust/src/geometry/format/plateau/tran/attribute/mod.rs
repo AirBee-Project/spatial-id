@@ -1,6 +1,8 @@
 mod class;
+mod function;
 
 pub use class::TranClass;
+pub use function::TranFunction;
 
 use super::super::Element;
 use super::super::parser::Attribute;
@@ -27,6 +29,23 @@ impl TranAttribute {
     /// （生の値は [`Self::element`] から取得できる）。
     pub fn class(&self) -> Option<TranClass> {
         self.text(&["class"]).and_then(|t| t.parse().ok())
+    }
+
+    /// 道路の種別（`tran:Road` 直下の `tran:function`）。
+    ///
+    /// 地物が `Road` 以外の場合、要素がない場合、または [`TranFunction`] にない標準外コードの場合は
+    /// `None` を返す（生の値は [`Self::element`] から取得できる）。
+    /// [`Some(TranFunction::Unknown)`](TranFunction::Unknown) は、データ側で `9020`（不明）が
+    /// 明示されている場合に返る。
+    pub fn function(&self) -> Option<TranFunction> {
+        self.is_road()
+            .then(|| self.text(&["function"]))
+            .flatten()
+            .and_then(|t| t.parse().ok())
+    }
+
+    fn is_road(&self) -> bool {
+        self.element.local_name() == "Road"
     }
 
     fn text(&self, path: &[&str]) -> Option<&str> {

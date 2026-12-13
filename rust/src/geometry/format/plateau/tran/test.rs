@@ -3,7 +3,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::super::test::city_model;
-use super::{TranClass, TranFile};
+use super::{TranClass, TranFile, TranFunction};
 use crate::{Coordinate, CoverSingleIds, Point};
 
 pub(in super::super) fn road(id: &str, attributes: &str, traffic_area: &str) -> String {
@@ -27,14 +27,22 @@ fn tran_reads_road_and_keeps_parent_attributes() {
             <gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>35 139 0 35 139.00002 0 35.00002 139.00002 0 35 139 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>
         </gml:surfaceMember></gml:MultiSurface></tran:lod3MultiSurface>
     </tran:TrafficArea></tran:trafficArea>"#;
-    let file: TranFile = city_model(&road("r1", "<tran:class>1040</tran:class>", traffic_area))
-        .parse()
-        .unwrap();
+    let file: TranFile = city_model(&road(
+        "r1",
+        "<tran:class>1040</tran:class><tran:function>4</tran:function>",
+        traffic_area,
+    ))
+    .parse()
+    .unwrap();
 
     let roads = &file.transportations;
     assert_eq!(roads.len(), 1);
     assert_eq!(roads[0].attribute.gml_id(), Some("r1"));
     assert_eq!(roads[0].attribute.class(), Some(TranClass::Road));
+    assert_eq!(
+        roads[0].attribute.function(),
+        Some(TranFunction::MunicipalRoad)
+    );
     // LOD3 の TrafficArea の面だけが使われる。
     assert_eq!(roads[0].surfaces.len(), 1);
     assert_eq!(roads[0].surfaces[0].exterior().vertices().len(), 3);
