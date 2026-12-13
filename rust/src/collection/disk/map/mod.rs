@@ -13,7 +13,7 @@ use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Node, NodePage, Page, PageId, ValueCodec, ValueType,
     VariantsPage,
 };
-use crate::collection::{SpatialIdIter, mem, time_reconstruct};
+use crate::collection::{SpatialIdIter, mem, time_interval::Coalescer, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::{
     AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, SingleId, StorageError, ZoomLevel,
@@ -216,8 +216,10 @@ impl<V: DiskValue> SpatialIdMap<V> {
     }
 
     /// マップに保持されているすべての空間と値のペアを、ページ単位で同期的に読み出しながら返す。
-    pub fn iter(&self) -> SpatialIdIter<Iter<'_, V>> {
-        SpatialIdIter::new(Iter::new(self, None))
+    ///
+    /// 返したイテレーターの `time_interval` で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
+    pub fn iter(&self) -> SpatialIdIter<Iter<'_, V>, &Self> {
+        SpatialIdIter::with_source(Iter::new(self, None), self)
     }
 
     /// ここまでの変更をファイルに残す。
@@ -583,5 +585,27 @@ impl<V: DiskValue + Ord> SpatialIdMap<V> {
         )
         .await?;
         Ok(range)
+    }
+}
+
+impl<I, V> SpatialIdIter<I, &SpatialIdMap<V>>
+where
+    I: Iterator<Item = Result<(FlexId, V), Error>>,
+    V: DiskValue + PartialEq,
+{
+    /// 時間方向に隣り合う同じ値の要素を最長まで結合し、`allowed` のうち区間を割り切る最も粗い単位で表した
+    /// [`RangeId`] と値を返す。**ズームレベルは変えない**。
+    ///
+    /// 全件を集めずに、ページを読みながら結合を進める。読み出しに失敗すると、その位置で [`Err`] を返して終わる。
+    pub fn time_interval(
+        self,
+        allowed: &AllowedIntervals,
+    ) -> SpatialIdIter<impl Iterator<Item = Result<(RangeId, V), Error>>> {
+        let (iter, map) = self.into_parts();
+        SpatialIdIter::new(Coalescer::coalesce(
+            iter,
+            |probe| Iter::new(map, Leaves::overlap_targets(&[RangeId::from(probe)])).collect(),
+            allowed,
+        ))
     }
 }

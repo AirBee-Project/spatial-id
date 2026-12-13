@@ -8,7 +8,7 @@ use futures_util::{StreamExt, stream};
 
 impl<'a, V: DiskValue> IntoIterator for &'a SpatialIdMap<V> {
     type Item = Result<(RangeId, V), Error>;
-    type IntoIter = SpatialIdIter<Iter<'a, V>>;
+    type IntoIter = SpatialIdIter<Iter<'a, V>, &'a SpatialIdMap<V>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

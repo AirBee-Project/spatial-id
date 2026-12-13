@@ -199,11 +199,46 @@ where
     }
 
     /// テーブルに保持されているすべての空間と値への参照のペアを返す。
+    ///
+    /// 返したイテレーターの `time_interval` で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
     pub fn iter(
         &self,
-    ) -> SpatialIdIter<impl ExactSizeIterator<Item = (FlexId, &V)> + FusedIterator + Clone + '_>
-    {
-        SpatialIdIter::new(self.inner.iter())
+    ) -> SpatialIdIter<
+        impl ExactSizeIterator<Item = (FlexId, &V)> + FusedIterator + Clone + '_,
+        &Self,
+    > {
+        SpatialIdIter::with_source(self.inner.iter(), self)
+    }
+}
+
+impl<'a, I, V> SpatialIdIter<I, &'a SpatialIdMap<V>>
+where
+    I: Iterator<Item = (FlexId, &'a V)>,
+    V: PartialEq,
+{
+    /// 時間方向に隣り合う同じ値の要素を最長まで結合し、`allowed` のうち区間を割り切る最も粗い単位で表した
+    /// [`RangeId`] と値への参照を返す。**ズームレベルは変えない**。
+    ///
+    /// 木は時間を2の冪乗の秒数の `TimeSegment` に分けて持つので、`1800` 秒のような単位で入れた ID も、
+    /// こちらなら元の表記で取り出せる。全件を集めずに、読んだ分だけ結合を進める。
+    ///
+    /// ```
+    /// # use spatial_id::collection::mem::SpatialIdMap;
+    /// # use spatial_id::{SingleId, time::{AllowedIntervals, Interval}};
+    /// let base = SingleId::new(12, 0, 3638, 1614).unwrap();
+    /// let mut map = SpatialIdMap::new();
+    /// map.insert(base.time_with(Interval::HOUR, 0).unwrap(), 7);
+    /// map.insert(base.time_with(Interval::HOUR, 1).unwrap(), 7);
+    ///
+    /// let (id, value) = map.iter().time_interval(AllowedIntervals::calendar()).next().unwrap();
+    /// assert_eq!((id.to_string(), *value), ("12/0/3638/1614_3600/0:1".to_string(), 7));
+    /// ```
+    pub fn time_interval(
+        self,
+        allowed: &AllowedIntervals,
+    ) -> SpatialIdIter<impl Iterator<Item = (RangeId, &'a V)>> {
+        let (iter, map) = self.into_parts();
+        SpatialIdIter::new(map.inner.time_interval(iter, allowed))
     }
 }
 
