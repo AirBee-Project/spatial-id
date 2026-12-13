@@ -1,6 +1,6 @@
 use super::core::{FlexTreeCore, IntoIter};
 use crate::collection::SpatialIdIter;
-use crate::{AllowedIntervals, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{AllowedIntervals, FlexId, IntoSpatialIds, RangeId, SingleId, SpatialId, ZoomLevel};
 use core::iter::{FusedIterator, Map};
 pub(crate) mod convert;
 pub(crate) mod impls;
@@ -38,7 +38,7 @@ impl SpatialIdSet {
         SpatialIdSet::default()
     }
 
-    /// 集合に対して空間IDを挿入する。[SpatialId] Traitが実装されていれば挿入ができる。
+    /// 集合に対して空間IDを挿入する。[`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
     /// 挿入した際に重なりがある空間IDが既に存在する場合は自動的に重なりを解消する。
     ///
     /// # Examples
@@ -60,62 +60,73 @@ impl SpatialIdSet {
     /// // FlexId の挿入
     /// let flex = FlexId::new(23, 0, 24, 7451089, 23, 3303245).unwrap();
     /// set.insert(flex);
+    ///
+    /// // 複数の空間IDの挿入
+    /// let other = SingleId::new(23, 0, 7451090, 3303245).unwrap();
+    /// set.insert([single, other]);
     /// ```
-    pub fn insert<S: SpatialId>(&mut self, target: S) {
-        self.inner.insert(target.flex_ids(), ());
+    pub fn insert(&mut self, targets: impl IntoSpatialIds) {
+        self.inner.insert(targets.into_flex_ids(), ());
     }
 
     /// 集合から指定した空間IDと重なる空間IDを切り出して返す。
-    pub fn get<'a, S: SpatialId + 'a>(
-        &'a self,
-        target: S,
-    ) -> SpatialIdIter<impl Iterator<Item = FlexId> + 'a> {
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// `targets` 同士が重なっていても、同じ領域を重複して返すことはない。
+    pub fn get(
+        &self,
+        targets: impl IntoSpatialIds,
+    ) -> SpatialIdIter<impl Iterator<Item = FlexId> + '_> {
         SpatialIdIter::new(
             self.inner
-                .get(target.flex_ids())
+                .get(targets.into_disjoint_flex_ids())
                 .map(|(flex_id, _)| flex_id),
         )
     }
 
     /// 集合から指定した空間IDと重なる空間IDを切り出して削除する。削除した部分の空間IDを返す。
     ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
     /// 削除は呼び出した時点で済んでおり、返すイテレーターは集合を借用しない。
-    pub fn remove<S: SpatialId>(
+    pub fn remove<S: IntoSpatialIds>(
         &mut self,
-        target: S,
+        targets: S,
     ) -> SpatialIdIter<impl ExactSizeIterator<Item = FlexId> + FusedIterator + use<S>> {
         SpatialIdIter::new(
             self.inner
-                .remove(target.flex_ids())
+                .remove(targets.into_flex_ids())
                 .into_iter()
                 .map(|(flex_id, ())| flex_id),
         )
     }
 
     /// 指定した空間IDと接触していたすべての空間IDを返す。
-    /// [`get`](Self::get) と異なり切り取りを行わず、target と重なった空間IDをそのまま返す。
-    pub fn get_overlapping<S: SpatialId>(
+    /// [`get`](Self::get) と異なり切り取りを行わず、`targets` と重なった空間IDをそのまま返す。
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub fn get_overlapping(
         &self,
-        target: S,
+        targets: impl IntoSpatialIds,
     ) -> SpatialIdIter<impl Iterator<Item = FlexId> + '_> {
         SpatialIdIter::new(
             self.inner
-                .get_overlapping([target])
+                .get_overlapping(targets.into_range_ids())
                 .map(|(flex_id, _)| flex_id),
         )
     }
 
     /// 指定した空間IDと接触していたすべての空間IDを削除する。削除した空間IDを返す。
-    /// [`remove`](Self::remove) と異なり切り取りを行わず、target と重なった空間IDをそのまま返す。
+    /// [`remove`](Self::remove) と異なり切り取りを行わず、`targets` と重なった空間IDをそのまま返す。
     ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
     /// 削除は呼び出した時点で済んでおり、返すイテレーターは集合を借用しない。
-    pub fn remove_overlapping<S: SpatialId>(
+    pub fn remove_overlapping<S: IntoSpatialIds>(
         &mut self,
-        target: S,
+        targets: S,
     ) -> SpatialIdIter<impl ExactSizeIterator<Item = FlexId> + FusedIterator + use<S>> {
         SpatialIdIter::new(
             self.inner
-                .remove_overlapping(target.flex_ids())
+                .remove_overlapping(targets.into_flex_ids())
                 .into_iter()
                 .map(|(flex_id, ())| flex_id),
         )

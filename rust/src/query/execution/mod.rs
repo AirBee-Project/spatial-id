@@ -1,18 +1,16 @@
 use super::Query;
 use super::query_iter::{BoxFuture, QueryIter};
 use crate::query::{QueryNode, ReadMode, SafeValue};
-use crate::{Error, RangeId};
+use crate::{Error, IntoSpatialIds, RangeId};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use futures_util::{StreamExt, future};
 
 mod output;
-mod targets;
 #[cfg(test)]
 mod test;
 
 pub use output::QueryOutput;
-pub use targets::IntoTargets;
 
 // Queryの検証
 impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
@@ -52,7 +50,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     ///
     /// # 評価する範囲の指定
     ///
-    /// `targets` には [`IntoTargets`] を実装した値を渡す。
+    /// `targets` には [`IntoSpatialIds`] を実装した値を渡す。
     /// 範囲を指定すると、その範囲の出力を得るのに必要な入力領域を各演算から逆算し、その部分だけを評価する。
     ///
     /// 全体を評価するには `..` を渡す。
@@ -239,8 +237,8 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// ```
     ///
     /// 評価を途中で打ち切るには、読むのをやめるか、[`Stream`](futures_util::Stream) として読んでいるなら drop する。
-    pub fn get(&self, targets: impl IntoTargets) -> QueryOutput<'_, V, M> {
-        QueryOutput::new(&self.0, targets.into_targets(), true)
+    pub fn get(&self, targets: impl IntoSpatialIds) -> QueryOutput<'_, V, M> {
+        QueryOutput::new(&self.0, targets.into_range_ids().collect(), true)
     }
 
     /// [`get`](Self::get) と同じく評価するが、返す要素を `targets` で切り取らない。
@@ -259,8 +257,8 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
-    pub fn get_overlapping(&self, targets: impl IntoTargets) -> QueryOutput<'_, V, M> {
-        QueryOutput::new(&self.0, targets.into_targets(), false)
+    pub fn get_overlapping(&self, targets: impl IntoSpatialIds) -> QueryOutput<'_, V, M> {
+        QueryOutput::new(&self.0, targets.into_range_ids().collect(), false)
     }
 }
 

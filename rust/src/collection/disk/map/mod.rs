@@ -16,7 +16,7 @@ use crate::collection::format::{
 use crate::collection::{SpatialIdIter, mem, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::{
-    AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, StorageError, ZoomLevel,
+    AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, SingleId, StorageError, ZoomLevel,
 };
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::iter::FusedIterator;
@@ -124,14 +124,16 @@ impl<V: DiskValue> SpatialIdMap<V> {
     }
 
     /// 空間に値を挿入する。既に値がある場所は上書きされる。
-    pub async fn insert<T: SpatialId>(&mut self, target: T, value: V) -> Result<(), Error> {
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub async fn insert(&mut self, targets: impl IntoSpatialIds, value: V) -> Result<(), Error> {
         let value = self.codec.encode(&value)?;
         // 読み出しで重ねたルートがあれば、先にそれを使う。buffer を変えると、そのルートが中身と合わなくなる
         if self.applied_mut().is_some() {
             self.apply_buffer().await?;
         }
         // 1件ずつファイルの木を編集すると、通るページの復号と符号化を毎回やり直すので、メモリ上の木にためてまとめて入れる
-        self.buffer.insert(target.flex_ids(), value);
+        self.buffer.insert(targets.into_flex_ids(), value);
         if self.buffer.count() >= Self::BUFFER_CAPACITY {
             self.apply_buffer().await?;
         }
@@ -139,36 +141,44 @@ impl<V: DiskValue> SpatialIdMap<V> {
     }
 
     /// まだ値のない場所にだけ挿入する（Upsert）。既に値がある場所はそのまま保つ。
-    pub async fn upsert<T: SpatialId>(&mut self, target: T, value: V) -> Result<(), Error> {
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub async fn upsert(&mut self, targets: impl IntoSpatialIds, value: V) -> Result<(), Error> {
         let value = self.codec.encode(&value)?;
         self.apply_buffer().await?;
-        Ok(self.edit(target.flex_ids(), Op::Upsert(value)).await?)
+        Ok(self
+            .edit(targets.into_flex_ids(), Op::Upsert(value))
+            .await?)
     }
 
-    /// 指定した空間（target）をツリーからくり抜き、削除された領域とその値を返す。
+    /// 指定した空間（`targets`）をツリーからくり抜き、削除された領域とその値を返す。
     ///
-    /// 返す領域は [`get`](Self::get) と同じく `target` を構成する [`FlexId`] ごとに切り取った断片で、
-    /// 隣り合う同じ値の断片も結合しない。F が 0 以上の側、負の側の順に並び、それぞれの中は `target` の順になる。
-    pub async fn remove<T: SpatialId>(
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// 返す領域は [`get`](Self::get) と同じく `targets` を構成する [`FlexId`] ごとに切り取った断片で、
+    /// 隣り合う同じ値の断片も結合しない。F が 0 以上の側、負の側の順に並び、それぞれの中は `targets` の順になる。
+    pub async fn remove(
         &mut self,
-        target: T,
+        targets: impl IntoSpatialIds,
     ) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
         let mut removed = Vec::new();
         self.apply_buffer().await?;
-        self.edit(target.flex_ids(), Op::Remove(&mut removed))
+        self.edit(targets.into_flex_ids(), Op::Remove(&mut removed))
             .await?;
         Ok(SpatialIdIter::new(removed.into_iter()))
     }
 
     /// 指定した空間と重なる領域を、指定した空間との共通部分に切り取って値とともに返す。
-    pub async fn get<T: SpatialId>(
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// `targets` 同士が重なっていても、同じ領域を重複して返すことはない。
+    pub async fn get(
         &self,
-        target: T,
+        targets: impl IntoSpatialIds,
     ) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
         let mut found = Vec::new();
         let root_pages = self.read_roots().await?;
         let mut roots: [Option<Node>; 2] = [None, None];
-        for target in target.flex_ids() {
+        for target in targets.into_disjoint_flex_ids() {
             let i = target.root_index();
             let root = match &mut roots[i] {
                 Some(root) => root,
@@ -185,12 +195,14 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(SpatialIdIter::new(found.into_iter()))
     }
 
-    /// [`get`](Self::get) と異なり切り取りを行わず、`target` と重なった空間IDと値をそのまま返す。
-    pub async fn get_overlapping<T: SpatialId>(
+    /// [`get`](Self::get) と異なり切り取りを行わず、`targets` と重なった空間IDと値をそのまま返す。
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub async fn get_overlapping(
         &self,
-        target: T,
+        targets: impl IntoSpatialIds,
     ) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
-        let targets = OverlapTargets::new([target]);
+        let targets = OverlapTargets::new(targets.into_range_ids());
         let mut found = Vec::new();
         self.visit_leaves(
             |region| targets.matches(region),

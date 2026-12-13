@@ -9,7 +9,7 @@ use crate::collection::{SpatialIdIter, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
 use crate::{
-    AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, StorageError, ZoomLevel,
+    AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, SingleId, StorageError, ZoomLevel,
 };
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::iter::{self, FusedIterator};
@@ -130,12 +130,15 @@ impl<V: DiskValue> SpatialIdMap<V> {
     }
 
     /// 指定した空間と重なる領域を、指定した空間との共通部分に切り取って値とともに返す。
-    pub async fn get<T: SpatialId>(
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// `targets` 同士が重なっていても、同じ領域を重複して返すことはない。
+    pub async fn get(
         &self,
-        target: T,
+        targets: impl IntoSpatialIds,
     ) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
         let mut found = Vec::new();
-        for target in target.flex_ids() {
+        for target in targets.into_disjoint_flex_ids() {
             self.visit_leaves(
                 |region| region.intersection(&target).is_some(),
                 |id, value| {
@@ -151,12 +154,14 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(SpatialIdIter::new(found.into_iter()))
     }
 
-    /// [`get`](Self::get) と異なり切り取りを行わず、`target` と重なった空間IDと値をそのまま返す。
-    pub async fn get_overlapping<T: SpatialId>(
+    /// [`get`](Self::get) と異なり切り取りを行わず、`targets` と重なった空間IDと値をそのまま返す。
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub async fn get_overlapping(
         &self,
-        target: T,
+        targets: impl IntoSpatialIds,
     ) -> Result<SpatialIdIter<vec::IntoIter<(FlexId, V)>>, Error> {
-        let targets = OverlapTargets::new([target]);
+        let targets = OverlapTargets::new(targets.into_range_ids());
         let mut found = Vec::new();
         self.visit_leaves(
             |region| targets.matches(region),
