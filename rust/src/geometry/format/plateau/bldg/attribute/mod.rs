@@ -1,7 +1,9 @@
 mod class;
+mod lod1_height_type;
 mod usage;
 
 pub use class::BldgClass;
+pub use lod1_height_type::Lod1HeightType;
 pub use usage::BldgUsage;
 
 use super::super::Element;
@@ -61,6 +63,27 @@ impl BldgAttribute {
     /// 計測高さ（`bldg:measuredHeight`、単位: m）。
     pub fn measured_height(&self) -> Option<f64> {
         self.text(&["measuredHeight"]).and_then(|t| t.parse().ok())
+    }
+
+    /// LOD1 の高さの取得方法（`uro:lod1HeightType`）。
+    ///
+    /// 要素がない場合や [`Lod1HeightType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn lod1_height_type(&self) -> Option<Lod1HeightType> {
+        // i-UR のバージョンで、品質属性を囲む要素の名前が違う。
+        self.text(&[
+            "buildingDataQualityAttribute",
+            "BuildingDataQualityAttribute",
+            "lod1HeightType",
+        ])
+        .or_else(|| {
+            self.text(&[
+                "bldgDataQualityAttribute",
+                "DataQualityAttribute",
+                "lod1HeightType",
+            ])
+        })
+        .and_then(|t| t.parse().ok())
     }
 
     fn text(&self, path: &[&str]) -> Option<&str> {

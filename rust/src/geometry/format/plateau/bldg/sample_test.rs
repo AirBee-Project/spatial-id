@@ -9,7 +9,7 @@ use hashbrown::HashSet;
 use insta::glob;
 
 use super::super::test::{counts_snapshot, ids_snapshot};
-use super::{BldgAttribute as Attribute, BldgClass, BldgFile, BldgUsage};
+use super::{BldgAttribute as Attribute, BldgClass, BldgFile, BldgUsage, Lod1HeightType};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId};
 
 const Z: u8 = 23;
@@ -25,6 +25,7 @@ struct BldgAttribute<'a> {
     class: Option<BldgClass>,
     usage: Option<BldgUsage>,
     measured_height: Option<f64>,
+    lod1_height_type: Option<Lod1HeightType>,
 }
 
 fn typed(a: &Attribute) -> BldgAttribute<'_> {
@@ -36,6 +37,7 @@ fn typed(a: &Attribute) -> BldgAttribute<'_> {
         class: a.class(),
         usage: a.usage(),
         measured_height: a.measured_height(),
+        lod1_height_type: a.lod1_height_type(),
     }
 }
 

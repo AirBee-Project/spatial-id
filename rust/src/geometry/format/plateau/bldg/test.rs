@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use super::super::test::{city_model, sorted_ids};
 use super::super::tran::test::road;
-use super::{BldgClass, BldgFile, BldgShape, BldgUsage};
+use super::{BldgClass, BldgFile, BldgShape, BldgUsage, Lod1HeightType};
 use crate::{CoverRangeIds, CoverSingleIds, SingleId, SpatialIdSet};
 
 /// 緯度 `lat`、経度 139.0 付近の、底面が約 5 m 四方で高さ `h` の直方体の 6 面。
@@ -83,6 +83,10 @@ fn bldg_reads_attributes_and_lod1_solid() {
     assert_eq!(attribute.building_id(), Some("13101-bldg-1"));
     assert_eq!(attribute.prefecture_code(), Some("13"));
     assert_eq!(attribute.city_code(), Some("13101"));
+    assert_eq!(
+        attribute.lod1_height_type(),
+        Some(Lod1HeightType::PointCloudMedian)
+    );
     assert!(matches!(file.buildings[0].shape, BldgShape::Solid(_)));
     assert!(file.cover_single_ids(24).unwrap().next().is_some());
 }
