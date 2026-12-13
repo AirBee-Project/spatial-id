@@ -3,7 +3,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::super::test::city_model;
-use super::{TranClass, TranFile, TranFunction};
+use super::{TranClass, TranFile, TranFunction, TranUsage};
 use crate::{Coordinate, CoverSingleIds, Point};
 
 pub(in super::super) fn road(id: &str, attributes: &str, traffic_area: &str) -> String {
@@ -29,7 +29,7 @@ fn tran_reads_road_and_keeps_parent_attributes() {
     </tran:TrafficArea></tran:trafficArea>"#;
     let file: TranFile = city_model(&road(
         "r1",
-        "<tran:class>1040</tran:class><tran:function>4</tran:function>",
+        "<tran:class>1040</tran:class><tran:function>4</tran:function><tran:usage>1</tran:usage><tran:usage>5</tran:usage>",
         traffic_area,
     ))
     .parse()
@@ -42,6 +42,13 @@ fn tran_reads_road_and_keeps_parent_attributes() {
     assert_eq!(
         roads[0].attribute.function(),
         Some(TranFunction::MunicipalRoad)
+    );
+    assert_eq!(
+        roads[0].attribute.usages().collect::<Vec<_>>(),
+        [
+            TranUsage::PrimaryEmergencyTransportRoad,
+            TranUsage::EvacuationRoute,
+        ]
     );
     // LOD3 の TrafficArea の面だけが使われる。
     assert_eq!(roads[0].surfaces.len(), 1);

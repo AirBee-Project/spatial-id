@@ -1,8 +1,10 @@
 mod class;
 mod function;
+mod usage;
 
 pub use class::TranClass;
 pub use function::TranFunction;
+pub use usage::TranUsage;
 
 use super::super::Element;
 use super::super::parser::Attribute;
@@ -42,6 +44,20 @@ impl TranAttribute {
             .then(|| self.text(&["function"]))
             .flatten()
             .and_then(|t| t.parse().ok())
+    }
+
+    /// 道路の用途（`tran:Road` 直下の `tran:usage`）。
+    ///
+    /// 複数指定されることがあるためイテレータで返す。
+    /// 地物が `Road` 以外の場合や [`TranUsage`] にない標準外コードはスキップされる
+    /// （生の値は [`Self::element`] から取得できる）。
+    pub fn usages(&self) -> impl Iterator<Item = TranUsage> + '_ {
+        self.is_road()
+            .then_some(self.element.children.iter())
+            .into_iter()
+            .flatten()
+            .filter(|c| c.local_name() == "usage")
+            .filter_map(|c| c.text.parse().ok())
     }
 
     fn is_road(&self) -> bool {
