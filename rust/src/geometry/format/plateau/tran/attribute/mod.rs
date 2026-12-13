@@ -31,6 +31,16 @@ impl TranAttribute {
         self.element.attribute("id")
     }
 
+    /// 交通施設の名称（`gml:name`）。
+    pub fn name(&self) -> Option<&str> {
+        self.text(&["name"])
+    }
+
+    /// データの作成日（`core:creationDate`、`YYYY-MM-DD` 形式）。
+    pub fn creation_date(&self) -> Option<&str> {
+        self.text(&["creationDate"])
+    }
+
     /// 交通施設の区分（`tran:class`）。
     ///
     /// 要素がない場合や [`TranClass`] にない標準外コードの場合は `None` を返す
@@ -81,6 +91,17 @@ impl TranAttribute {
     /// （生の値は [`Self::element`] から取得できる）。
     pub fn width_type(&self) -> Option<RoadWidthType> {
         self.structure_attr("widthType")
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 道路の幅員（`uro:roadStructureAttribute/uro:RoadStructureAttribute/uro:width`、単位: m）。
+    pub fn width(&self) -> Option<f64> {
+        self.structure_attr("width").and_then(|t| t.parse().ok())
+    }
+
+    /// 道路の上下線合計の車線数（`uro:roadStructureAttribute/uro:RoadStructureAttribute/uro:numberOfLanes`）。
+    pub fn number_of_lanes(&self) -> Option<u32> {
+        self.structure_attr("numberOfLanes")
             .and_then(|t| t.parse().ok())
     }
 

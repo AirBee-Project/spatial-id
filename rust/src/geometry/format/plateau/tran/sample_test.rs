@@ -82,3 +82,46 @@ fn tran_non_standard_section_type_falls_back_to_element() {
         assert_eq!(road.attribute.section_type(), None);
     }
 }
+
+#[test]
+fn tran_reads_scalar_attributes_from_samples() {
+    let sample_52384698 = tran(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets/plateau/tran/52384698_tran_6697_op.gml"),
+    );
+    assert!(
+        sample_52384698
+            .transportations
+            .iter()
+            .any(|t| t.attribute.name() == Some("3896号線"))
+    );
+    assert!(
+        sample_52384698
+            .transportations
+            .iter()
+            .any(|t| t.attribute.width() == Some(12.4))
+    );
+    assert!(
+        sample_52384698
+            .transportations
+            .iter()
+            .any(|t| t.attribute.number_of_lanes() == Some(2))
+    );
+
+    let sample_53371031 = tran(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets/plateau/tran/53371031_tran_6697_op.gml"),
+    );
+    assert!(
+        sample_53371031
+            .transportations
+            .iter()
+            .any(|t| t.attribute.name() == Some("塚原坂下線"))
+    );
+    assert!(
+        sample_53371031
+            .transportations
+            .iter()
+            .all(|t| t.attribute.creation_date() == Some("2023-03-24"))
+    );
+}
