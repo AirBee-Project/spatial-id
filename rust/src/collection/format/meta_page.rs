@@ -191,7 +191,7 @@ impl PageId {
 }
 
 impl ValueType {
-    /// ファイルに記録できるか。列挙型なら、バリアントが 256 個以下で、名前が重複せず、
+    /// ファイルに記録できるか。列挙型なら、バリアントが 1〜256 個で、名前が重複せず、
     /// どの名前も 255 バイト以下で、名前を並べた欄が [`VariantsPage::NAMES_LEN`] に収まる。
     pub(crate) fn is_recordable(&self) -> bool {
         let ValueType::Enum(names) = self else {
@@ -202,7 +202,8 @@ impl ValueType {
             .iter()
             .enumerate()
             .any(|(i, name)| names[..i].contains(name));
-        names.len() <= 1 << u8::BITS
+        !names.is_empty()
+            && names.len() <= 1 << u8::BITS
             && !duplicated
             && names.iter().all(|name| name.len() <= usize::from(u8::MAX))
             && names.iter().map(|name| 1 + name.len()).sum::<usize>() <= VariantsPage::NAMES_LEN
@@ -259,7 +260,7 @@ mod tests {
             ValueType::Enum((0..count).map(|i| format!("{i:0len$}")).collect())
         };
         assert!(ValueType::Uint8.is_recordable());
-        assert!(ValueType::Enum(vec![]).is_recordable());
+        assert!(!ValueType::Enum(vec![]).is_recordable());
         assert!(names(256, 3).is_recordable());
         assert!(!names(257, 3).is_recordable());
         assert!(names(1, 255).is_recordable());

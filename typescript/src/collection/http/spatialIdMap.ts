@@ -108,11 +108,12 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
     if (typeof valueType !== "object" || valueType === null) {
       throw new TypeError("valueType must be a DiskValueType");
     }
-    const isPlainObject = (v: object): boolean => {
-      const proto = Object.getPrototypeOf(v);
-      return proto === Object.prototype || proto === null;
-    };
-    if (!Array.isArray(valueType) && !isPlainObject(valueType)) {
+    const proto = Object.getPrototypeOf(valueType);
+    if (
+      !Array.isArray(valueType) &&
+      proto !== Object.prototype &&
+      proto !== null
+    ) {
       throw new TypeError("valueType must be a DiskValueType");
     }
     const variants: unknown[] = Array.isArray(valueType)

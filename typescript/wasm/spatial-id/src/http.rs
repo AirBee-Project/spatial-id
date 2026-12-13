@@ -114,16 +114,6 @@ impl Decode for PhantomData<String> {
 #[derive(Clone)]
 struct EnumNames(Arc<[Arc<str>]>);
 
-impl EnumNames {
-    /// 番号 `index` の名前。一覧より大きい番号はファイルが壊れているのでエラーにする。
-    fn name(&self, index: u8) -> Result<Value, JsValue> {
-        self.0
-            .get(usize::from(index))
-            .map(|name| Value::String(name.clone()))
-            .ok_or_else(|| to_js_error(StorageError::Corrupt.into()).into())
-    }
-}
-
 impl Decode for EnumNames {
     type Disk = u8;
 
@@ -132,14 +122,15 @@ impl Decode for EnumNames {
     }
 
     fn to_value(&self, index: u8) -> Result<Value, JsValue> {
-        self.name(index)
+        // 範囲外の番号は spatial_id 側の ValueCodec::decode が Corrupt で弾く
+        Ok(Value::String(self.0[usize::from(index)].clone()))
     }
 
-    fn to_node(&self, query: Inner<u8, ReadAsync>, failure: &Failure) -> QueryNode<ReadAsync> {
-        let (names, failure) = (self.clone(), failure.clone());
-        QueryNode::Js(query.try_filter_map(move |_, index| {
-            names.name(index).map(Some).map_err(|e| failure.fail(e))
-        }))
+    fn to_node(&self, query: Inner<u8, ReadAsync>, _: &Failure) -> QueryNode<ReadAsync> {
+        let names = self.clone();
+        QueryNode::Js(
+            query.map_values(move |index| Value::String(names.0[usize::from(index)].clone())),
+        )
     }
 }
 

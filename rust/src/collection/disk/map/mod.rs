@@ -239,16 +239,6 @@ impl<V: DiskValue> SpatialIdMap<V> {
         &self,
         allowed_intervals: Option<&AllowedIntervals>,
     ) -> Result<impl ExactSizeIterator<Item = (RangeId, V)> + FusedIterator + use<V>, Error> {
-        Ok(self
-            .reconstructed_time_ranges_vec(allowed_intervals)
-            .await?
-            .into_iter())
-    }
-
-    async fn reconstructed_time_ranges_vec(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<Vec<(RangeId, V)>, Error> {
         let mut rows = Vec::new();
         self.visit_leaves(
             |_| true,
@@ -262,9 +252,11 @@ impl<V: DiskValue> SpatialIdMap<V> {
             id.finer_dimensions_than(&FlexId::ROOTS[id.root_index()])
                 .contains(Dimension::T)
         });
-        time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
-            .map(|(range, value)| Ok((range, self.codec.decode(&value)?)))
-            .collect()
+        let ranges: Vec<_> =
+            time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
+                .map(|(range, value)| Ok((range, self.codec.decode(&value)?)))
+                .collect::<Result<_, StorageError>>()?;
+        Ok(ranges.into_iter())
     }
 
     /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、マップ全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
@@ -272,9 +264,10 @@ impl<V: DiskValue> SpatialIdMap<V> {
         &self,
         allowed_intervals: Option<&AllowedIntervals>,
     ) -> Result<impl Iterator<Item = (SingleId, V)> + use<V>, Error> {
-        let ranges = self
-            .reconstructed_time_ranges_vec(allowed_intervals)
-            .await?;
+        let ranges: Vec<_> = self
+            .reconstructed_time_ranges(allowed_intervals)
+            .await?
+            .collect();
         let max_z = ranges.iter().map(|(range, _)| range.z()).max();
         Ok(ranges.into_iter().flat_map(move |(range, value)| {
             let max_z = max_z.expect("要素があれば最大ズームレベルがある");
