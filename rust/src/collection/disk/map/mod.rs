@@ -1,10 +1,12 @@
+use crate::collection::SpatialIdIter;
 use crate::collection::disk::{IoStats, core::FlexTreeCore, core::Iter};
 use crate::collection::format::{DiskValue, EncodedValue};
-use crate::collection::{SpatialIdIter, ValueType};
-use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
-use alloc::{string::String, vec, vec::Vec};
+use crate::{
+    AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, StorageError, ZoomLevel,
+};
+use alloc::{string::String, vec};
 use core::iter::FusedIterator;
-use std::path::Path;
+use std::{io, path::Path};
 
 mod impls;
 #[cfg(test)]
@@ -16,12 +18,25 @@ pub struct SpatialIdMap<V> {
 }
 
 impl SpatialIdMap<u8> {
-    /// バリアントの名前が `variants` のファイルを開き、値をバリアントの番号で読み書きする。存在しなければ空のファイルを作る。
-    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
-    pub async fn open_enum(path: impl AsRef<Path>, variants: Vec<String>) -> Result<Self, Error> {
+    /// 列挙型のファイルを開き、値をバリアントの番号で読み書きする。番号の名前は [`variants`](Self::variants) で引く。
+    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
+    ///
+    /// ファイルがなければ、バリアントの一覧が決まらないので作らずに [`StorageError::Io`](crate::StorageError::Io) を返す。
+    /// 列挙型でないファイルは [`StorageError::ValueTypeMismatch`](crate::StorageError::ValueTypeMismatch) で開けない。
+    /// [`variants`](Self::variants) の数以上の番号を書くと [`StorageError::Incompatible`](crate::StorageError::Incompatible) になる。
+    pub async fn open_enum(path: impl AsRef<Path>) -> Result<Self, Error> {
+        let path = path.as_ref();
+        if !path.try_exists().map_err(StorageError::from)? {
+            return Err(StorageError::from(io::Error::from(io::ErrorKind::NotFound)).into());
+        }
         Ok(Self {
-            inner: FlexTreeCore::open(path, ValueType::Enum(variants)).await?,
+            inner: FlexTreeCore::open(path, None).await?,
         })
+    }
+
+    /// ファイルに記録されたバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
+    pub fn variants(&self) -> &[String] {
+        self.inner.variants()
     }
 }
 
@@ -32,7 +47,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
     /// ファイルを開く。存在しなければ空のファイルを作る。
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         Ok(Self {
-            inner: FlexTreeCore::open(path, V::value_type()).await?,
+            inner: FlexTreeCore::open(path, Some(V::value_type())).await?,
         })
     }
 

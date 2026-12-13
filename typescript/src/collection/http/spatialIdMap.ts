@@ -21,11 +21,13 @@ import {
  * {@link SpatialIdMap} で開くファイルに記録された値の型。
  *
  * `empty` は `undefined` で、整数の型は `number` で読む。`uint64` と `int64` も読めるが、`Number.MAX_SAFE_INTEGER` を超える値を読むと失敗する。
- * 列挙型はバリアントの名前の配列（`["low", "high"]`）か、値が文字列の TS の enum で指定し、名前の文字列で読む。名前の一覧と並びはファイルと一致させる。
+ * 列挙型はバリアントの名前の配列（`["low", "high"]`）か、値が文字列の TS の enum で指定し、名前の文字列で読む。ファイルのバリアントがすべて含まれていれば開け、並びはファイルと違ってよい。
+ * バリアントの名前を知らなければ `enum` で開き、名前を `string` で読む。名前の一覧は {@link SpatialIdMap.variants} で得られる。
  */
 export type DiskValueType =
   | readonly string[]
   | Readonly<Record<string, string>>
+  | "enum"
   | "empty"
   | "uint8"
   | "uint16"
@@ -51,7 +53,7 @@ type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
       ? undefined
       : T extends "boolean"
         ? boolean
-        : T extends "string"
+        : T extends "string" | "enum"
           ? string
           : number;
 
@@ -96,8 +98,15 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   ): Promise<SpatialIdMap<DiskValueOf<T>>> {
     const http = wasm().HttpSpatialIdMap;
     const resolved = resolveUrl(url);
+    if (valueType === "enum") {
+      return new SpatialIdMap(await http.openEnum(resolved, undefined));
+    }
     if (typeof valueType === "string") {
       return new SpatialIdMap(await http.open(resolved, valueType));
+    }
+    // 型を無視した JS から数値などを渡されると、Object.values が空配列を返して列挙型として開いてしまう
+    if (typeof valueType !== "object" || valueType === null) {
+      throw new TypeError("valueType must be a DiskValueType");
     }
     const variants: unknown[] = Array.isArray(valueType)
       ? valueType
@@ -106,6 +115,13 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
       throw new TypeError("enum variants must be strings");
     }
     return new SpatialIdMap(await http.openEnum(resolved, variants));
+  }
+
+  /**
+   * ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
+   */
+  public get variants(): readonly string[] {
+    return this.owner.raw.variants;
   }
 
   /**

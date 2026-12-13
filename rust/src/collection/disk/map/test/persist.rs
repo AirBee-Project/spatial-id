@@ -101,7 +101,7 @@ enum Risk {
     High,
 }
 
-/// バリアントの並びだけが違う列挙型。
+/// バリアントの並びが違う列挙型。
 #[derive(Debug, Clone, PartialEq, DiskValue)]
 #[disk_value(rename_all = "lowercase")]
 enum ReorderedRisk {
@@ -109,31 +109,55 @@ enum ReorderedRisk {
     Low,
 }
 
-/// 列挙型の値は開き直しても同じバリアントで読め、バリアントの並びが違う型では開けない。
+/// [`Risk`] にバリアントを足した列挙型。
+#[derive(Debug, Clone, PartialEq, DiskValue)]
+#[disk_value(rename_all = "lowercase")]
+enum ExtendedRisk {
+    Medium,
+    High,
+    Low,
+}
+
+/// 列挙型の値はバリアントの名前で読み書きするので、並びが違う型やバリアントを足した型でも開ける。
+/// ファイルにあるバリアントを持たない型では開けない。
 #[compio::test]
-async fn enum_roundtrip_and_rejects_other_variants() {
+async fn enum_matches_variants_by_name() {
     let file = TempFile::new();
     let a = SingleId::new(12, 0, 10, 20).unwrap();
     let b = SingleId::new(12, 0, 11, 20).unwrap();
+    let c = SingleId::new(12, 0, 12, 20).unwrap();
     let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
     disk.insert(a, Risk::High).await.unwrap();
     disk.insert(b, Risk::Low).await.unwrap();
     disk.commit().await.unwrap();
     disk.close().await.unwrap();
 
-    let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
-    let mut expected = MemMap::<Risk>::new();
-    expected.insert(a, Risk::High);
-    expected.insert(b, Risk::Low);
+    let disk = DiskMap::<ReorderedRisk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<ReorderedRisk>::new();
+    expected.insert(a, ReorderedRisk::High);
+    expected.insert(b, ReorderedRisk::Low);
+    assert_eq!(entries(&disk), mem_entries(&expected));
+    disk.close().await.unwrap();
+
+    let mut disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
+    disk.insert(c, ExtendedRisk::Medium).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+
+    let disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<ExtendedRisk>::new();
+    expected.insert(a, ExtendedRisk::High);
+    expected.insert(b, ExtendedRisk::Low);
+    expected.insert(c, ExtendedRisk::Medium);
     assert_eq!(entries(&disk), mem_entries(&expected));
     disk.close().await.unwrap();
 
     assert!(matches!(
-        DiskMap::<ReorderedRisk>::open(&file.0).await,
+        DiskMap::<Risk>::open(&file.0).await,
         Err(Error::Storage(StorageError::ValueTypeMismatch {
             expected: ValueType::Enum(e),
             found: ValueType::Enum(f),
-        })) if e == ["high", "low"] && f == ["low", "high"]
+        })) if e == ["low", "high"] && f == ["low", "high", "medium"]
     ));
 }
 
@@ -162,4 +186,61 @@ async fn reads_pages_in_few_round_trips() {
         round_trips * 4 < page_reads,
         "{round_trips} 回で {page_reads} ページ"
     );
+}
+
+/// open_enum はファイルに記録された一覧のまま開き、variants で番号の名前を引ける。
+#[compio::test]
+async fn open_enum_reads_file_variants() {
+    let file = TempFile::new();
+    let a = SingleId::new(12, 0, 10, 20).unwrap();
+    let b = SingleId::new(12, 0, 11, 20).unwrap();
+    let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    disk.insert(a, Risk::High).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+
+    let mut disk = DiskMap::<u8>::open_enum(&file.0).await.unwrap();
+    assert_eq!(disk.variants(), ["low", "high"]);
+    let (_, index) = disk.get(a).await.unwrap().next().unwrap();
+    assert_eq!(disk.variants()[usize::from(index)], "high");
+    assert!(matches!(
+        disk.insert(b, 2).await,
+        Err(Error::Storage(StorageError::Incompatible))
+    ));
+    disk.insert(b, 0).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+
+    let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<Risk>::new();
+    expected.insert(a, Risk::High);
+    expected.insert(b, Risk::Low);
+    assert_eq!(entries(&disk), mem_entries(&expected));
+    disk.close().await.unwrap();
+}
+
+/// open_enum は、ファイルがなければ作らずに失敗し、列挙型でないファイルは開かない。
+#[compio::test]
+async fn open_enum_rejects_missing_or_other_file() {
+    let file = TempFile::new();
+    let missing = file.0.with_extension("missing");
+    assert!(matches!(
+        DiskMap::<u8>::open_enum(&missing).await,
+        Err(Error::Storage(StorageError::Io {
+            kind: std::io::ErrorKind::NotFound,
+            ..
+        }))
+    ));
+    assert!(!missing.exists());
+
+    let mut disk = DiskMap::<u8>::open(&file.0).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+    assert!(matches!(
+        DiskMap::<u8>::open_enum(&file.0).await,
+        Err(Error::Storage(StorageError::ValueTypeMismatch {
+            found: ValueType::Uint8,
+            ..
+        }))
+    ));
 }

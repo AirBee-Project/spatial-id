@@ -7,7 +7,7 @@ use crate::query::QueryNode;
 use crate::value::{Failure, Value};
 use futures_util::future::{FutureExt, LocalBoxFuture};
 use js_sys::{Array, Promise, RangeError, TypeError};
-use spatial_id::collection::http;
+use spatial_id::collection::http::{self, ValueType};
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
 use spatial_id::{RangeId, StorageError};
@@ -29,6 +29,11 @@ trait Decode: Send + Sync + 'static {
         query: Inner<Self::Disk, ReadAsync>,
         failure: &Failure,
     ) -> QueryNode<ReadAsync>;
+
+    /// 列挙型のバリアントの名前を番号の順に並べたもの。列挙型でなければ空。
+    fn variants(&self) -> &[Arc<str>] {
+        &[]
+    }
 
     /// `[ID の数値列, 値の配列]` を返す。
     fn encode_entries(
@@ -122,6 +127,10 @@ impl EnumNames {
 impl Decode for EnumNames {
     type Disk = u8;
 
+    fn variants(&self) -> &[Arc<str>] {
+        &self.0
+    }
+
     fn to_value(&self, index: u8) -> Result<Value, JsValue> {
         self.name(index)
     }
@@ -172,6 +181,8 @@ trait RemoteMap {
 
     fn is_empty(&self) -> bool;
 
+    fn variants(&self) -> &[Arc<str>];
+
     fn node(self: Arc<Self>, failure: &Failure) -> QueryNode<ReadAsync>;
 }
 
@@ -217,6 +228,10 @@ impl<D: Decode> RemoteMap for Remote<D> {
 
     fn is_empty(&self) -> bool {
         self.map.is_empty()
+    }
+
+    fn variants(&self) -> &[Arc<str>] {
+        self.decode.variants()
     }
 
     fn node(self: Arc<Self>, failure: &Failure) -> QueryNode<ReadAsync> {
@@ -282,23 +297,48 @@ impl HttpSpatialIdMap {
         Ok(Self(inner))
     }
 
-    /// バリアントの名前が `variants` のファイルを開き、値をバリアントの名前の文字列で返す。
+    /// 列挙型のファイルを開き、値をバリアントの名前の文字列で返す。
+    /// `variants` を渡すと、ファイルのバリアントがすべて `variants` にあるときだけ開く。
     #[wasm_bindgen(js_name = openEnum)]
     pub async fn open_enum(
         url: String,
-        variants: Vec<String>,
+        variants: Option<Vec<String>>,
     ) -> Result<HttpSpatialIdMap, JsValue> {
-        let names = variants
+        let map = http::SpatialIdMap::open_enum(url)
+            .await
+            .map_err(to_js_error)?;
+        // TS の値の型は variants から決まるので、ファイルにそれ以外の名前があると型に収まらない値を返してしまう
+        if let Some(variants) = variants
+            && !map.variants().iter().all(|name| variants.contains(name))
+        {
+            return Err(to_js_error(
+                StorageError::ValueTypeMismatch {
+                    expected: ValueType::Enum(variants),
+                    found: ValueType::Enum(map.variants().to_vec()),
+                }
+                .into(),
+            )
+            .into());
+        }
+        let names = map
+            .variants()
             .iter()
             .map(|name| Arc::from(name.as_str()))
             .collect();
-        let map = http::SpatialIdMap::open_enum(url, variants)
-            .await
-            .map_err(to_js_error)?;
         Ok(Self(Arc::new(Remote {
             map,
             decode: EnumNames(names),
         })))
+    }
+
+    /// ファイルに記録された列挙型のバリアントの名前を、番号の順に並べたもの。列挙型でなければ空。
+    #[wasm_bindgen(getter)]
+    pub fn variants(&self) -> Vec<String> {
+        self.0
+            .variants()
+            .iter()
+            .map(|name| name.to_string())
+            .collect()
     }
 
     #[wasm_bindgen(unchecked_return_type = "Promise<[Float64Array, unknown[]]>")]

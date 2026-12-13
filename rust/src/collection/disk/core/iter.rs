@@ -47,7 +47,7 @@ impl<V: DiskValue> Iterator for Iter<'_, V> {
         let file = &self.tree.file;
         let entry = leaves
             .next_sync(allow, |ids| file.read_many_sync(ids))?
-            .and_then(|(id, value)| Ok((id, V::decode(value.as_bytes())?)))
+            .and_then(|(id, value)| Ok((id, self.tree.codec.decode(&value)?)))
             .map_err(Error::from);
         if entry.is_err() {
             leaves.stop();

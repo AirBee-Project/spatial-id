@@ -1,5 +1,5 @@
 use crate::collection::format::{
-    DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueType,
+    DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueCodec, ValueType,
 };
 use crate::collection::time_reconstruct;
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
@@ -21,6 +21,8 @@ pub(super) struct RemoteTree<V> {
     roots: [Option<PageId>; 2],
     /// 読んだページ。中身は [`etag`](Self::etag) の版に固定されるので、無効化せずに使い回す。
     cache: Mutex<PageCache>,
+    /// 値とファイルに記録するバイト列との変換。
+    codec: ValueCodec,
     value: PhantomData<fn() -> V>,
 }
 
@@ -37,11 +39,11 @@ impl<V: DiskValue> RemoteTree<V> {
             .clone()
     }
 
-    /// 値の型が `value_type` のファイルを開く。
+    /// 値の型 `value_type` で読めるファイルを開く。[`None`] なら列挙型のファイルをその一覧のまま開く。
     pub(super) async fn open(
         client: Client,
         url: impl IntoUrl,
-        value_type: &ValueType,
+        value_type: Option<&ValueType>,
     ) -> Result<Self, Error> {
         let url = url.into_url().map_err(StorageError::from)?;
         let response = client
@@ -66,17 +68,23 @@ impl<V: DiskValue> RemoteTree<V> {
             .take(MetaPage::PAGE_IDS.len())
             .map(Page::from_bytes)
             .collect();
-        let roots = MetaPage::latest(&meta_pages, value_type)?
-            .ok_or(StorageError::Corrupt)?
-            .roots()?;
+        let meta = MetaPage::latest(&meta_pages)?.ok_or(StorageError::Corrupt)?;
+        let roots = meta.roots()?;
+        let codec = ValueCodec::new(meta.value_type()?, value_type)?;
         Ok(RemoteTree {
             client,
             url,
             etag,
             roots,
             cache: Mutex::default(),
+            codec,
             value: PhantomData,
         })
+    }
+
+    /// ファイルに記録された列挙型のバリアントの名前。列挙型でなければ空。
+    pub(super) fn variants(&self) -> &[String] {
+        self.codec.variants()
     }
 
     /// `target` と重なる領域と値を、`target` との共通部分に切り取って返す。
@@ -92,7 +100,7 @@ impl<V: DiskValue> RemoteTree<V> {
                     let overlap = id
                         .intersection(&target)
                         .expect("辿った葉は target と重なる");
-                    found.push((overlap, V::decode(value.as_bytes())?));
+                    found.push((overlap, self.codec.decode(&value)?));
                     Ok(())
                 },
             )
@@ -111,7 +119,7 @@ impl<V: DiskValue> RemoteTree<V> {
         self.visit_leaves(
             |region| targets.matches(region),
             |id, value| {
-                found.push((id, V::decode(value.as_bytes())?));
+                found.push((id, self.codec.decode(&value)?));
                 Ok(())
             },
         )
@@ -137,7 +145,7 @@ impl<V: DiskValue> RemoteTree<V> {
                 .contains(Dimension::T)
         });
         time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
-            .map(|(range, value)| Ok((range, V::decode(value.as_bytes())?)))
+            .map(|(range, value)| Ok((range, self.codec.decode(&value)?)))
             .collect()
     }
 
@@ -317,7 +325,7 @@ impl<V: DiskValue + Ord> RemoteTree<V> {
         self.visit_leaves(
             |_| true,
             |_, encoded| {
-                let value = V::decode(encoded.as_bytes())?;
+                let value: V = self.codec.decode(&encoded)?;
                 range = Some(match range.take() {
                     None => (value.clone(), value),
                     Some((min, max)) => (min.min(value.clone()), max.max(value)),
@@ -345,8 +353,11 @@ impl<V: DiskValue + SafeValue + 'static> Source for RemoteTree<V> {
     type Mode = ReadAsync;
 
     fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
-        Box::pin(Leaves::stream(self.roots, targets, move |ids| {
-            self.read_pages(ids)
-        }))
+        Box::pin(Leaves::stream(
+            self.roots,
+            targets,
+            &self.codec,
+            move |ids| self.read_pages(ids),
+        ))
     }
 }

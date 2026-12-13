@@ -1,8 +1,8 @@
 use super::tree::RemoteTree;
-use crate::collection::{SpatialIdIter, ValueType, format::DiskValue};
+use crate::collection::{SpatialIdIter, format::DiskValue};
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
 use crate::{AllowedIntervals, Error, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{string::String, vec};
 use core::iter::FusedIterator;
 use reqwest::{Client, IntoUrl};
 
@@ -13,21 +13,23 @@ pub struct SpatialIdMap<V> {
 }
 
 impl SpatialIdMap<u8> {
-    /// バリアントの名前が `variants` のファイルを開き、値をバリアントの番号で読む。
-    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか決められないときに使う。
-    pub async fn open_enum(url: impl IntoUrl, variants: Vec<String>) -> Result<Self, Error> {
-        Self::open_enum_with_client(RemoteTree::<u8>::shared_client()?, url, variants).await
+    /// 列挙型のファイルを開き、値をバリアントの番号で読む。番号の名前は [`variants`](Self::variants) で引く。
+    /// [`DiskValue`](super::DiskValue) を derive した型がなく、バリアントの一覧を実行時にしか知れないときに使う。
+    /// 列挙型でないファイルは [`StorageError::ValueTypeMismatch`](crate::StorageError::ValueTypeMismatch) で開けない。
+    pub async fn open_enum(url: impl IntoUrl) -> Result<Self, Error> {
+        Self::open_enum_with_client(RemoteTree::<u8>::shared_client()?, url).await
     }
 
     /// [`open_enum`](Self::open_enum) と同じだが、`client` で読む。
-    pub async fn open_enum_with_client(
-        client: Client,
-        url: impl IntoUrl,
-        variants: Vec<String>,
-    ) -> Result<Self, Error> {
+    pub async fn open_enum_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
         Ok(Self {
-            inner: RemoteTree::open(client, url, &ValueType::Enum(variants)).await?,
+            inner: RemoteTree::open(client, url, None).await?,
         })
+    }
+
+    /// ファイルに記録されたバリアントの名前を、番号の順に並べたもの。列挙型のファイルでなければ空。
+    pub fn variants(&self) -> &[String] {
+        self.inner.variants()
     }
 }
 
@@ -45,7 +47,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
     /// [`open`](Self::open) と同じだが、`client` で読む。
     pub async fn open_with_client(client: Client, url: impl IntoUrl) -> Result<Self, Error> {
         Ok(Self {
-            inner: RemoteTree::open(client, url, &V::value_type()).await?,
+            inner: RemoteTree::open(client, url, Some(&V::value_type())).await?,
         })
     }
 

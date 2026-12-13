@@ -11,11 +11,11 @@ impl<V: DiskValue + SafeValue + 'static> Source for FlexTreeCore<V> {
 
     /// [`read`](SyncSource::read) と同じ要素を、ページを非同期に読みながら 1 件ずつ返す。読む間、呼び出したスレッドを止めない。
     fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
-        let file = &self.file;
+        let (file, codec) = (&self.file, &self.codec);
         let read = move |ids: Vec<_>| async move { file.read_many(&ids).await };
         Box::pin(
             stream::once(self.read_roots()).flat_map(move |roots| match roots {
-                Ok(roots) => Leaves::stream(roots, targets, read).left_stream(),
+                Ok(roots) => Leaves::stream(roots, targets, codec, read).left_stream(),
                 Err(err) => stream::once(async move { Err(err.into()) }).right_stream(),
             }),
         )

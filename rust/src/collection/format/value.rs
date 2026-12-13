@@ -57,7 +57,8 @@ impl fmt::Display for ValueType {
 ///
 /// [`ValueType`] の表の型だけが実装する。列挙型は同じ名前の derive マクロで実装でき、
 /// バリアントの名前の一覧を [`ValueType::Enum`] としてファイルに記録し、値はバリアントの番号で書く。
-/// 属性はマクロの説明にある。
+/// 開くときはバリアントを名前で対応させるので、ファイルのバリアントをすべて持つ型なら、並びが違っても、バリアントを足しても開ける。
+/// 足したバリアントは、次にコミットしたときにファイルの一覧の末尾に記録する。属性はマクロの説明にある。
 ///
 /// ```
 /// use spatial_id::collection::{DiskValue, ValueType};
@@ -187,4 +188,37 @@ pub(crate) mod sealed {
         i64,
         alloc::string::String
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collection::DiskValue;
+    use alloc::{string::ToString, vec};
+
+    #[derive(Clone, DiskValue)]
+    #[allow(non_camel_case_types)]
+    enum Keyword {
+        r#Type,
+        #[disk_value(rename = "other")]
+        Other,
+    }
+
+    /// derive は識別子から r# を外して名前にし、rename を優先する。
+    #[test]
+    fn derive_names_variants() {
+        assert_eq!(
+            Keyword::value_type(),
+            ValueType::Enum(vec!["Type".to_string(), "other".to_string()])
+        );
+    }
+
+    #[test]
+    fn display_writes_type_names() {
+        assert_eq!(ValueType::Uint8.to_string(), "uint8");
+        assert_eq!(
+            ValueType::Enum(vec!["low".to_string(), "high".to_string()]).to_string(),
+            "enum(low, high)"
+        );
+    }
 }

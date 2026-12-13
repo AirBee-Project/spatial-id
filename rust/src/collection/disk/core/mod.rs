@@ -6,7 +6,7 @@ mod overlay;
 pub use self::iter::Iter;
 use self::{edit::Op, overlay::Overlay};
 use crate::collection::disk::{IoStats, io::PagedFile};
-use crate::collection::format::{DiskValue, EncodedValue, Leaves, MetaPage, ValueType};
+use crate::collection::format::{DiskValue, EncodedValue, Leaves, MetaPage, ValueCodec, ValueType};
 use crate::collection::format::{Node, NodePage, Page, PageId};
 use crate::collection::{mem, time_reconstruct};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
@@ -36,8 +36,8 @@ pub(crate) struct FlexTreeCore<V> {
     /// 次に変更するときに [`roots`](Self::roots) にして、[`buffer`](Self::buffer) を空にする。
     // 読み出しは &self なので Mutex に入れる。中で待たないので、std の Mutex でよい
     applied: Mutex<Option<[Option<PageId>; 2]>>,
-    /// ファイルに記録する値の型。
-    value_type: ValueType,
+    /// 値とファイルに記録するバイト列との変換。
+    codec: ValueCodec,
     value: PhantomData<fn() -> V>,
 }
 
@@ -45,8 +45,12 @@ impl<V: DiskValue> FlexTreeCore<V> {
     /// [`buffer`](Self::buffer) にためる、値を持つ [`FlexId`] の数の上限。
     const BUFFER_CAPACITY: usize = 1 << 16;
 
-    /// 値の型が `value_type` のファイルを開く。存在しなければ `value_type` で作る。
-    pub async fn open(path: impl AsRef<Path>, value_type: ValueType) -> Result<Self, Error> {
+    /// 値の型 `value_type` で読み書きできるファイルを開く。存在しなければ `value_type` で作る。
+    /// `value_type` が [`None`] なら列挙型のファイルをその一覧のまま開き、ファイルがなければ作れないので失敗する。
+    pub async fn open(
+        path: impl AsRef<Path>,
+        value_type: Option<ValueType>,
+    ) -> Result<Self, Error> {
         let mut file = PagedFile::open(path).await?;
         let meta_page_count = MetaPage::PAGE_IDS.len() as u64;
         let meta_pages = file
@@ -59,12 +63,21 @@ impl<V: DiskValue> FlexTreeCore<V> {
 
         file.reserve(meta_page_count);
 
-        let (generation, roots) = match MetaPage::latest(&meta_pages, &value_type)? {
-            Some(meta) => (meta.generation(), meta.roots()?),
+        let (generation, roots, codec) = match MetaPage::latest(&meta_pages)? {
+            Some(meta) => (
+                meta.generation(),
+                meta.roots()?,
+                ValueCodec::new(meta.value_type()?, value_type.as_ref())?,
+            ),
             None if is_new_file => {
+                let value_type = value_type.ok_or(StorageError::Corrupt)?;
                 let meta = MetaPage::new(0, [None, None], &value_type)?;
                 Self::write_meta_page(&file, &meta).await?;
-                (0, [None, None])
+                (
+                    0,
+                    [None, None],
+                    ValueCodec::new(value_type.clone(), Some(&value_type))?,
+                )
             }
             None => return Err(StorageError::Corrupt.into()),
         };
@@ -75,7 +88,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
             generation,
             roots,
             committed_roots: roots,
-            value_type,
+            codec,
             buffer: mem::core::FlexTreeCore::default(),
             applied: Mutex::default(),
             value: PhantomData,
@@ -88,7 +101,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
         target: impl IntoIterator<Item = FlexId>,
         value: V,
     ) -> Result<(), Error> {
-        let value = EncodedValue::encode(&value)?;
+        let value = self.codec.encode(&value)?;
         // 読み出しで重ねたルートがあれば、先にそれを使う。buffer を変えると、そのルートが中身と合わなくなる
         if self.applied_mut().is_some() {
             self.apply_buffer().await?;
@@ -107,7 +120,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
         target: impl IntoIterator<Item = FlexId>,
         value: V,
     ) -> Result<(), Error> {
-        let value = EncodedValue::encode(&value)?;
+        let value = self.codec.encode(&value)?;
         self.apply_buffer().await?;
         Ok(self.edit(target, Op::Upsert(value)).await?)
     }
@@ -160,7 +173,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
         self.visit_leaves(
             |region| targets.matches(region),
             |id, value| {
-                found.push((id, V::decode(value.as_bytes())?));
+                found.push((id, self.codec.decode(&value)?));
                 Ok(())
             },
         )
@@ -219,7 +232,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
                 .contains(Dimension::T)
         });
         time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
-            .map(|(range, value)| Ok((range, V::decode(value.as_bytes())?)))
+            .map(|(range, value)| Ok((range, self.codec.decode(&value)?)))
             .collect()
     }
 
@@ -258,7 +271,7 @@ impl<V: DiskValue> FlexTreeCore<V> {
             return Ok(());
         };
         match node {
-            Node::Value(value) => found.push((overlap, V::decode(value.as_bytes())?)),
+            Node::Value(value) => found.push((overlap, self.codec.decode(value)?)),
             Node::RefPage { page_id, .. } => {
                 let child = self.read_page(*page_id).await?;
                 Box::pin(self.collect(&child, this, target, found)).await?;
@@ -339,9 +352,14 @@ impl<V: DiskValue> FlexTreeCore<V> {
         Ok(())
     }
 
+    /// ファイルに記録する列挙型のバリアントの名前。列挙型でなければ空。
+    pub fn variants(&self) -> &[String] {
+        self.codec.variants()
+    }
+
     /// 世代 `generation` のメタページに今のルートを書き、永続化する。
     async fn write_meta(&mut self, generation: u64) -> Result<(), StorageError> {
-        let meta = MetaPage::new(generation, self.roots, &self.value_type)?;
+        let meta = MetaPage::new(generation, self.roots, self.codec.file_type())?;
         Self::write_meta_page(&self.file, &meta).await?;
         self.generation = generation;
         self.committed_roots = self.roots;
@@ -527,7 +545,7 @@ impl<V: DiskValue + Ord + Clone> FlexTreeCore<V> {
         self.visit_leaves(
             |_| true,
             |_, encoded| {
-                let value = V::decode(encoded.as_bytes())?;
+                let value: V = self.codec.decode(&encoded)?;
                 range = Some(match range.take() {
                     None => (value.clone(), value),
                     Some((min, max)) => (min.min(value.clone()), max.max(value)),

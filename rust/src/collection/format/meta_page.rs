@@ -43,26 +43,18 @@ impl MetaPage {
         roots: [Option<PageId>; 2],
         value_type: &ValueType,
     ) -> Result<Self, StorageError> {
+        if !value_type.is_recordable() {
+            return Err(StorageError::Incompatible);
+        }
         let names: &[String] = match value_type {
             ValueType::Enum(names) => names,
             _ => &[],
         };
-        // 名前で値を返す言語では、重複した名前のバリアントを区別できない
-        let duplicated = names
-            .iter()
-            .enumerate()
-            .any(|(i, name)| names[..i].contains(name));
-        if names.len() > 1 << u8::BITS || duplicated {
-            return Err(StorageError::Incompatible);
-        }
         let mut variants = [0; Self::VARIANTS_LEN];
         let mut rest = &mut variants[..];
         for name in names {
-            let len = u8::try_from(name.len()).map_err(|_| StorageError::Incompatible)?;
-            let (head, tail) = rest
-                .split_at_mut_checked(1 + name.len())
-                .ok_or(StorageError::Incompatible)?;
-            head[0] = len;
+            let (head, tail) = rest.split_at_mut(1 + name.len());
+            head[0] = name.len() as u8;
             head[1..].copy_from_slice(name.as_bytes());
             rest = tail;
         }
@@ -80,12 +72,8 @@ impl MetaPage {
     /// 読み出したメタページ `pages` のうち、チェックサムが合い世代が最も大きいもの。
     ///
     /// どれもチェックサムが合わなければ [`None`]。disk 形式のファイルでなければ [`StorageError::Corrupt`]、
-    /// 形式のバージョンが違えば [`StorageError::Incompatible`]、
-    /// 値の型が `value_type` と違えば [`StorageError::ValueTypeMismatch`] を返す。
-    pub(crate) fn latest<'a>(
-        pages: &'a [Box<Page>],
-        value_type: &ValueType,
-    ) -> Result<Option<&'a Self>, StorageError> {
+    /// 形式のバージョンが違えば [`StorageError::Incompatible`] を返す。
+    pub(crate) fn latest(pages: &[Box<Page>]) -> Result<Option<&Self>, StorageError> {
         let Some(latest) = pages
             .iter()
             .filter_map(|page| page.try_head_as::<Self>().ok())
@@ -98,13 +86,6 @@ impl MetaPage {
         }
         if latest.version.get() != Self::VERSION {
             return Err(StorageError::Incompatible);
-        }
-        let found = latest.value_type()?;
-        if found != *value_type {
-            return Err(StorageError::ValueTypeMismatch {
-                expected: value_type.clone(),
-                found,
-            });
         }
         Ok(Some(latest))
     }
@@ -123,7 +104,9 @@ impl MetaPage {
             names.push(name.into());
             rest = tail;
         }
-        ValueType::from_code(self.value_type, names).ok_or(StorageError::Corrupt)
+        ValueType::from_code(self.value_type, names)
+            .filter(ValueType::is_recordable)
+            .ok_or(StorageError::Corrupt)
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -158,6 +141,23 @@ impl PageId {
 }
 
 impl ValueType {
+    /// メタページに記録できるか。列挙型なら、バリアントが 256 個以下で、名前が重複せず、
+    /// どの名前も 255 バイト以下で、名前を並べた欄が [`MetaPage::VARIANTS_LEN`] に収まる。
+    pub(crate) fn is_recordable(&self) -> bool {
+        let ValueType::Enum(names) = self else {
+            return true;
+        };
+        // 名前で値を返す言語では、重複した名前のバリアントを区別できない
+        let duplicated = names
+            .iter()
+            .enumerate()
+            .any(|(i, name)| names[..i].contains(name));
+        names.len() <= 1 << u8::BITS
+            && !duplicated
+            && names.iter().all(|name| name.len() <= usize::from(u8::MAX))
+            && names.iter().map(|name| 1 + name.len()).sum::<usize>() <= MetaPage::VARIANTS_LEN
+    }
+
     /// メタページに書く番号。
     fn code(&self) -> u8 {
         match self {
@@ -194,5 +194,41 @@ impl ValueType {
             _ => return None,
         };
         variants.is_empty().then_some(value_type)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::{format, string::ToString, vec};
+
+    /// 列挙型は、バリアントの数、名前の重複と長さ、名前を並べた欄の長さが収まるときだけ記録できる。
+    #[test]
+    fn is_recordable_checks_variant_limits() {
+        let names = |count: usize, len: usize| -> ValueType {
+            ValueType::Enum((0..count).map(|i| format!("{i:0len$}")).collect())
+        };
+        assert!(ValueType::Uint8.is_recordable());
+        assert!(ValueType::Enum(vec![]).is_recordable());
+        assert!(names(256, 3).is_recordable());
+        assert!(!names(257, 3).is_recordable());
+        assert!(names(1, 255).is_recordable());
+        assert!(!names(1, 256).is_recordable());
+        // 1 + 15 バイトの名前 250 個でちょうど欄の長さ
+        assert!(names(250, 15).is_recordable());
+        assert!(!names(251, 15).is_recordable());
+        assert!(!ValueType::Enum(vec!["a".to_string(), "a".to_string()]).is_recordable());
+    }
+
+    /// 書いた値の型を読み出せ、記録できない値の型では書かない。
+    #[test]
+    fn value_type_roundtrip() {
+        let value_type = ValueType::Enum(vec!["low".to_string(), "high".to_string()]);
+        let meta = MetaPage::new(0, [None, None], &value_type).unwrap();
+        assert_eq!(meta.value_type(), Ok(value_type));
+        assert_eq!(
+            MetaPage::new(0, [None, None], &ValueType::Enum(vec!["a".to_string(); 2])).err(),
+            Some(StorageError::Incompatible)
+        );
     }
 }

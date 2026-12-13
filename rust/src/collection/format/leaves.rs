@@ -1,5 +1,5 @@
 use super::{DiskValue, Page, PageId};
-use super::{EncodedValue, Node, NodePage};
+use super::{EncodedValue, Node, NodePage, ValueCodec};
 use crate::id::flex_id::ops::OverlapTargets;
 use crate::{Error, FlexId, RangeId, StorageError};
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
@@ -51,11 +51,12 @@ impl Leaves {
         (!targets.contains(&RangeId::WHOLE)).then(|| OverlapTargets::new(targets.iter().copied()))
     }
 
-    /// ルート `roots` の木で `targets` と重なる葉の領域と値を、ページを `read` で読みながら Z-order 昇順に返す列。
+    /// ルート `roots` の木で `targets` と重なる葉の領域と値を、ページを `read` で読み `codec` で値に直しながら Z-order 昇順に返す列。
     /// 失敗したら、以降は何も返さない。
     pub(crate) fn stream<'a, V: DiskValue, F>(
         roots: [Option<PageId>; 2],
         targets: &[RangeId],
+        codec: &'a ValueCodec,
         read: impl FnMut(Vec<PageId>) -> F + 'a,
     ) -> impl Stream<Item = Result<(FlexId, V), Error>> + 'a
     where
@@ -67,12 +68,12 @@ impl Leaves {
         });
         stream::unfold(
             (leaves, targets, read),
-            |(mut leaves, targets, mut read)| async move {
+            move |(mut leaves, targets, mut read)| async move {
                 let allow = |region: &FlexId| targets.as_ref().is_none_or(|t| t.matches(region));
                 let entry = leaves
                     .next(allow, &mut read)
                     .await?
-                    .and_then(|(id, value)| Ok((id, V::decode(value.as_bytes())?)))
+                    .and_then(|(id, value)| Ok((id, codec.decode(&value)?)))
                     .map_err(Error::from);
                 if entry.is_err() {
                     leaves.stop();
