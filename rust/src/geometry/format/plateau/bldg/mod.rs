@@ -30,7 +30,8 @@ use alloc::vec::Vec;
 use core::str::FromStr;
 
 pub use attribute::{
-    BldgAttribute, BldgClass, BldgUsage, BuildingStructureType, Lod1HeightType, RoofType,
+    BldgAttribute, BldgClass, BldgUsage, BuildingStructureType, FireproofStructureType,
+    Lod1HeightType, RoofType,
 };
 
 use super::Feature;

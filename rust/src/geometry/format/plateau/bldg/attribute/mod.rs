@@ -1,10 +1,12 @@
 mod class;
+mod fireproof_structure_type;
 mod lod1_height_type;
 mod roof_type;
 mod structure_type;
 mod usage;
 
 pub use class::BldgClass;
+pub use fireproof_structure_type::FireproofStructureType;
 pub use lod1_height_type::Lod1HeightType;
 pub use roof_type::RoofType;
 pub use structure_type::BuildingStructureType;
@@ -82,6 +84,17 @@ impl BldgAttribute {
     /// 明示されている場合に返る。
     pub fn structure_type(&self) -> Option<BuildingStructureType> {
         self.detail_attr("buildingStructureType")
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 建築物の耐火構造区分（`uro:buildingDetailAttribute/uro:BuildingDetailAttribute/uro:fireproofStructureType`）。
+    ///
+    /// 要素がない場合や [`FireproofStructureType`] にない標準外コードの場合は `None` を返す
+    /// （生の値は [`Self::element`] から取得できる）。
+    /// [`Some(FireproofStructureType::Unknown)`](FireproofStructureType::Unknown) は、データ側で `1011`（不明）が
+    /// 明示されている場合に返る。
+    pub fn fireproof_structure_type(&self) -> Option<FireproofStructureType> {
+        self.detail_attr("fireproofStructureType")
             .and_then(|t| t.parse().ok())
     }
 
