@@ -1,6 +1,7 @@
 mod class;
 mod function;
 mod lod_type;
+mod railway_function;
 mod section_type;
 mod usage;
 mod width_type;
@@ -8,6 +9,7 @@ mod width_type;
 pub use class::TranClass;
 pub use function::TranFunction;
 pub use lod_type::RoadLodType;
+pub use railway_function::RailwayFunction;
 pub use section_type::RoadSectionType;
 pub use usage::TranUsage;
 pub use width_type::RoadWidthType;
@@ -57,6 +59,17 @@ impl TranAttribute {
     /// 明示されている場合に返る。
     pub fn function(&self) -> Option<TranFunction> {
         self.is_road()
+            .then(|| self.text(&["function"]))
+            .flatten()
+            .and_then(|t| t.parse().ok())
+    }
+
+    /// 鉄道の種別（`tran:Railway` 直下の `tran:function`）。
+    ///
+    /// 地物が `Railway` 以外の場合、要素がない場合、または [`RailwayFunction`] にない標準外コードの場合は
+    /// `None` を返す（生の値は [`Self::element`] から取得できる）。
+    pub fn railway_function(&self) -> Option<RailwayFunction> {
+        self.is_feature("Railway")
             .then(|| self.text(&["function"]))
             .flatten()
             .and_then(|t| t.parse().ok())
@@ -119,7 +132,11 @@ impl TranAttribute {
     }
 
     fn is_road(&self) -> bool {
-        self.element.local_name() == "Road"
+        self.is_feature("Road")
+    }
+
+    fn is_feature(&self, name: &str) -> bool {
+        self.element.local_name() == name
     }
 
     fn text(&self, path: &[&str]) -> Option<&str> {

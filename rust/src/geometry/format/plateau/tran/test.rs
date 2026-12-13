@@ -4,7 +4,8 @@ use alloc::vec::Vec;
 
 use super::super::test::city_model;
 use super::{
-    RoadLodType, RoadSectionType, RoadWidthType, TranClass, TranFile, TranFunction, TranUsage,
+    RailwayFunction, RoadLodType, RoadSectionType, RoadWidthType, TranClass, TranFile,
+    TranFunction, TranUsage,
 };
 use crate::{Coordinate, CoverSingleIds, Point};
 
@@ -128,4 +129,22 @@ fn tran_keeps_traffic_area_attributes() {
     assert_eq!(area.attribute("id"), Some("ta"));
     assert_eq!(area.get(&["function"]).unwrap().text, "2000");
     assert!(attribute.element.get(&["lod1MultiSurface"]).is_none());
+}
+
+#[test]
+fn tran_reads_railway_function() {
+    let xml = city_model(
+        r#"<core:cityObjectMember><tran:Railway gml:id="rw1">
+            <tran:class>1060</tran:class>
+            <tran:function>02</tran:function>
+            <tran:lod1MultiSurface><gml:MultiSurface><gml:surfaceMember>
+                <gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>35 139 0 35 139.0001 0 35.0001 139.0001 0 35 139 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>
+            </gml:surfaceMember></gml:MultiSurface></tran:lod1MultiSurface>
+        </tran:Railway></core:cityObjectMember>"#,
+    );
+    let file: TranFile = xml.parse().unwrap();
+    let attribute = &file.transportations[0].attribute;
+    assert_eq!(attribute.class(), Some(TranClass::Railway));
+    assert_eq!(attribute.function(), None);
+    assert_eq!(attribute.railway_function(), Some(RailwayFunction::Subway));
 }
