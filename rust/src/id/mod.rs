@@ -7,6 +7,7 @@ pub(crate) mod zoom_level;
 
 pub(crate) mod flex_id;
 pub(crate) mod helpers;
+pub(crate) mod into_spatial_ids;
 pub(crate) mod range_id;
 pub(crate) mod relative_flex_id;
 
@@ -17,6 +18,7 @@ pub use crate::error::SpatialIdError;
 pub(crate) use dimension::Dimension;
 pub use flex_id::FlexId;
 pub use helpers::{IntoRange, Side};
+pub use into_spatial_ids::IntoSpatialIds;
 pub use range_id::RangeId;
 pub use single_id::SingleId;
 pub use traits::SpatialId;

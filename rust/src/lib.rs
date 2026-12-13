@@ -58,7 +58,8 @@ extern crate self as spatial_id;
 pub use error::Error;
 pub use error::StorageError;
 pub use id::{
-    FlexId, IntoRange, RangeId, Side, SingleId, SpatialId, SpatialIdError, Zoom, ZoomLevel,
+    FlexId, IntoRange, IntoSpatialIds, RangeId, Side, SingleId, SpatialId, SpatialIdError, Zoom,
+    ZoomLevel,
 };
 
 #[allow(unused_imports)]
@@ -81,7 +82,7 @@ pub(crate) use id::relative_flex_id::RelativeFlexId;
 pub(crate) use id::*;
 #[allow(unused_imports)]
 pub(crate) use query::{
-    IntoTargets, Query, QueryOutput, SafeValue, Source, merge_policy, merge_policy::MergePolicy,
+    Query, QueryOutput, SafeValue, Source, merge_policy, merge_policy::MergePolicy,
 };
 #[allow(unused_imports)]
 pub(crate) use time::{AllowedIntervals, Interval};

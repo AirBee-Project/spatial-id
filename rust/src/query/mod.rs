@@ -7,7 +7,7 @@ mod query_iter;
 mod traits;
 
 pub use crate::error::QueryError;
-pub use execution::{IntoTargets, QueryOutput};
+pub use execution::QueryOutput;
 pub use ops::unary::falloff::FalloffPattern;
 pub use query_iter::{QueryIter, QueryStream};
 pub(crate) use traits::{AsyncBox, BinaryOperator, DynSource, SyncBox, UnaryOperator};

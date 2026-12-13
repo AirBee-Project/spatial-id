@@ -4,7 +4,7 @@ use core::{
     str::FromStr,
 };
 
-use crate::{Coordinate, FlexId, Interval, RangeId, SingleId, error::Error};
+use crate::{Coordinate, FlexId, Interval, IntoSpatialIds, RangeId, SingleId, error::Error};
 
 mod private {
     pub trait Sealed {}
@@ -15,7 +15,17 @@ mod private {
 
 /// [SingleId]、[RangeId]、[FlexId] に共通するTrait。
 pub trait SpatialId:
-    private::Sealed + Into<RangeId> + Debug + Display + Clone + Copy + Eq + Hash + FromStr
+    private::Sealed
+    + IntoSpatialIds
+    + Into<RangeId>
+    + Debug
+    + Display
+    + Clone
+    + Copy
+    + Eq
+    + Hash
+    + FromStr
+    + 'static
 {
     /// F 方向に指定インデックスだけ移動する。
     fn shift_f(&mut self, by: i32) -> Result<(), Error>;
@@ -121,7 +131,7 @@ pub trait SpatialId:
     /// この空間IDを、FlexTree のノードアドレスである [`FlexId`] に分解して返す。
     ///
     /// 全要素を合わせて元の空間IDの領域をちょうど覆う。
-    fn flex_ids(self) -> impl Iterator<Item = FlexId>;
+    fn flex_ids(self) -> impl Iterator<Item = FlexId> + 'static;
 
     /// この空間IDを構成する [`SingleId`] のイテレータを返す。
     fn single_ids(self) -> impl Iterator<Item = SingleId>;

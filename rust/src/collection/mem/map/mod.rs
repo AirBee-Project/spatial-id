@@ -11,7 +11,7 @@ pub(crate) mod par;
 #[cfg(test)]
 mod test;
 
-use crate::{AllowedIntervals, FlexId, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{AllowedIntervals, FlexId, IntoSpatialIds, RangeId, SingleId, SpatialId, ZoomLevel};
 
 /// 空間IDごとに値を持つマップ。
 ///
@@ -47,19 +47,45 @@ where
     V: PartialEq + Clone,
 {
     /// 空間に値を挿入する。既に値がある場所は上書きされる。
-    pub fn insert<T: SpatialId>(&mut self, target: T, value: V) {
-        self.inner.insert(target.flex_ids(), value);
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    ///
+    /// # 動作例
+    ///
+    /// 複数の空間IDへまとめて挿入する:
+    /// ```
+    /// use spatial_id::collection::mem::SpatialIdMap;
+    /// use spatial_id::SingleId;
+    ///
+    /// let a = SingleId::new(20, 0, 0, 0).unwrap();
+    /// let b = SingleId::new(20, 0, 2, 0).unwrap();
+    /// let mut table = SpatialIdMap::new();
+    /// table.insert([a, b], 1_u32);
+    /// assert_eq!(table.get(&[a, b]).count(), 2);
+    /// ```
+    pub fn insert(&mut self, targets: impl IntoSpatialIds, value: V) {
+        self.inner.insert(targets.into_flex_ids(), value);
     }
 
     /// まだ値のない場所にだけ挿入する（Upsert）。既に値がある場所はそのまま保つ。
-    pub fn upsert<T: SpatialId>(&mut self, target: T, value: V) {
-        self.insert_with(target, value, |existing, _| existing.clone());
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub fn upsert(&mut self, targets: impl IntoSpatialIds, value: V) {
+        self.insert_with(targets, value, |existing, _| existing.clone());
     }
 
-    /// `target` の領域に `value` を挿入する。既に値がある場所は `resolve(既存の値, value)` にする。
+    /// `targets` の領域に `value` を挿入する。既に値がある場所は `resolve(既存の値, value)` にする。
     ///
-    pub fn insert_with(&mut self, target: impl SpatialId, value: V, resolve: impl Fn(&V, &V) -> V) {
-        self.inner.insert_with(target.flex_ids(), value, resolve);
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// `targets` 同士が重なっていても、同じ場所へ `resolve` が二重に適用されることはない。
+    pub fn insert_with(
+        &mut self,
+        targets: impl IntoSpatialIds,
+        value: V,
+        resolve: impl Fn(&V, &V) -> V,
+    ) {
+        self.inner
+            .insert_with(targets.into_disjoint_flex_ids(), value, resolve);
     }
 
     /// [`insert_with`](Self::insert_with) と同じだが、[`FlexId`] の列を渡せる。列の各領域へ同じ `value` を、複製せずに書き込む。
@@ -78,35 +104,49 @@ where
     }
 
     /// 指定した空間と重なる領域を、指定した空間との共通部分に切り取って値への参照とともに返す。
-    pub fn get<'a, T: SpatialId + 'a>(
-        &'a self,
-        target: T,
-    ) -> SpatialIdIter<impl Iterator<Item = (FlexId, &'a V)> + 'a> {
-        SpatialIdIter::new(self.inner.get(target.flex_ids()))
-    }
-
-    /// 指定した空間（target）をツリーからくり抜き、削除された領域とその値を返す。
     ///
-    /// 削除は呼び出した時点で済んでおり、返すイテレーターはテーブルを借用しない。
-    pub fn remove<T: SpatialId>(&mut self, target: T) -> SpatialIdIter<IntoIter<V>> {
-        SpatialIdIter::new(self.inner.remove(target.flex_ids()).into_iter())
-    }
-
-    /// [`get`](Self::get) と異なり切り取りを行わず、target と重なった
-    /// 空間IDと値をそのまま返す。
-    pub fn get_overlapping<T: SpatialId>(
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// `targets` 同士が重なっていても、同じ領域を重複して返すことはない。
+    pub fn get(
         &self,
-        target: T,
+        targets: impl IntoSpatialIds,
     ) -> SpatialIdIter<impl Iterator<Item = (FlexId, &V)> + '_> {
-        SpatialIdIter::new(self.inner.get_overlapping([target]))
+        SpatialIdIter::new(self.inner.get(targets.into_disjoint_flex_ids()))
     }
 
-    /// [`remove`](Self::remove) と異なり切り取りを行わず、target と重なった
+    /// 指定した空間（`targets`）をツリーからくり抜き、削除された領域とその値を返す。
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    /// 削除は呼び出した時点で済んでおり、返すイテレーターはテーブルを借用しない。
+    pub fn remove(&mut self, targets: impl IntoSpatialIds) -> SpatialIdIter<IntoIter<V>> {
+        SpatialIdIter::new(self.inner.remove(targets.into_flex_ids()).into_iter())
+    }
+
+    /// [`get`](Self::get) と異なり切り取りを行わず、`targets` と重なった
+    /// 空間IDと値をそのまま返す。
+    ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
+    pub fn get_overlapping(
+        &self,
+        targets: impl IntoSpatialIds,
+    ) -> SpatialIdIter<impl Iterator<Item = (FlexId, &V)> + '_> {
+        SpatialIdIter::new(self.inner.get_overlapping(targets.into_range_ids()))
+    }
+
+    /// [`remove`](Self::remove) と異なり切り取りを行わず、`targets` と重なった
     /// 空間IDと値をそのまま取り除いて返す。
     ///
+    /// `targets` には [`IntoSpatialIds`] を実装した単一・複数の空間IDや、全空間を表す `..` を渡せる。
     /// 削除は呼び出した時点で済んでおり、返すイテレーターはテーブルを借用しない。
-    pub fn remove_overlapping<T: SpatialId>(&mut self, target: T) -> SpatialIdIter<IntoIter<V>> {
-        SpatialIdIter::new(self.inner.remove_overlapping(target.flex_ids()).into_iter())
+    pub fn remove_overlapping(
+        &mut self,
+        targets: impl IntoSpatialIds,
+    ) -> SpatialIdIter<IntoIter<V>> {
+        SpatialIdIter::new(
+            self.inner
+                .remove_overlapping(targets.into_flex_ids())
+                .into_iter(),
+        )
     }
 
     /// 指定した空間IDと面で接している空間IDと値への参照を重複なく返す。入力された空間ID自身と重なる要素は除外する。
