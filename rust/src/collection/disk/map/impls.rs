@@ -1,7 +1,10 @@
-use super::SpatialIdMap;
-use crate::collection::{SpatialIdIter, disk::core::Iter, format::DiskValue};
+use super::{Iter, SpatialIdMap};
+use crate::collection::SpatialIdIter;
+use crate::collection::format::{DiskValue, Leaves};
 use crate::query::{QueryIter, QueryStream, ReadSync, SafeValue, Source, SyncSource};
 use crate::{Error, RangeId};
+use alloc::boxed::Box;
+use futures_util::{StreamExt, stream};
 
 impl<'a, V: DiskValue> IntoIterator for &'a SpatialIdMap<V> {
     type Item = Result<(RangeId, V), Error>;
@@ -16,13 +19,24 @@ impl<V: DiskValue + SafeValue + 'static> Source for SpatialIdMap<V> {
     type Value = V;
     type Mode = ReadSync;
 
+    /// [`read`](SyncSource::read) と同じ要素を、ページを非同期に読みながら 1 件ずつ返す。読む間、呼び出したスレッドを止めない。
     fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
-        self.inner.read_async(targets)
+        let (file, codec) = (&self.file, &self.codec);
+        let read = move |ids: Vec<_>| async move { file.read_many(&ids).await };
+        Box::pin(
+            stream::once(self.read_roots()).flat_map(move |roots| match roots {
+                Ok(roots) => Leaves::stream(roots, targets, codec, read).left_stream(),
+                Err(err) => stream::once(async move { Err(err.into()) }).right_stream(),
+            }),
+        )
     }
 }
 
 impl<V: DiskValue + SafeValue + 'static> SyncSource for SpatialIdMap<V> {
     fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, V>, Error> {
-        self.inner.read(targets)
+        Ok(QueryIter::new(Iter::new(
+            self,
+            Leaves::overlap_targets(targets),
+        )))
     }
 }

@@ -1,4 +1,4 @@
-use super::FlexTreeCore;
+use super::SpatialIdMap;
 use crate::collection::format::{DiskValue, EncodedValue, Node, NodePage, PageId};
 use crate::id::dimension::{Dimension, DimensionSet};
 use crate::{FlexId, StorageError};
@@ -13,7 +13,7 @@ pub(super) enum Op<'a, V> {
     Remove(&'a mut Vec<(FlexId, V)>),
 }
 
-impl<V: DiskValue> FlexTreeCore<V> {
+impl<V: DiskValue> SpatialIdMap<V> {
     pub(super) async fn edit_node(
         &mut self,
         node: Option<Node>,
