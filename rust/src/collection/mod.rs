@@ -8,10 +8,11 @@ pub mod http;
 mod iter;
 pub(crate) mod json;
 pub mod mem;
+pub(crate) mod time_interval;
 pub(crate) mod time_reconstruct;
 
 pub use self::format::{DiskValue, ValueType};
-pub use self::iter::{SpatialIdItem, SpatialIdIter};
+pub use self::iter::{SpatialIdItem, SpatialIdIter, SpatialIdStream};
 pub use spatial_id_derive::DiskValue;
 
 #[cfg(test)]

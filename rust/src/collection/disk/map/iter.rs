@@ -5,9 +5,7 @@ use crate::{Error, FlexId};
 use core::{fmt, iter::FusedIterator, marker::PhantomData};
 
 /// 値を持つ領域と値の組 `(FlexId, V)` を、ページ単位で同期的に読み出しながら返すイテレーター。
-///
-/// [`SpatialIdIter::flex_ids`](crate::collection::SpatialIdIter::flex_ids) で取り出せる。
-pub struct Iter<'a, V> {
+pub(super) struct Iter<'a, V> {
     tree: &'a SpatialIdMap<V>,
     /// 辿っている途中の状態。最初の [`next`](Iterator::next) で作る。
     leaves: Option<Leaves>,

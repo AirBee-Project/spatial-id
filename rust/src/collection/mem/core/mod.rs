@@ -1,13 +1,14 @@
+use crate::collection::time_interval::Coalescer;
 use crate::collection::time_reconstruct;
 use crate::id::flex_id::ops::OverlapTargets;
 use crate::{AllowedIntervals, FlexId, RangeId, Side, SingleId, SpatialId, ZoomLevel};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::convert::Infallible;
 use core::iter::from_fn;
 use core::ops::RangeBounds;
-pub use iter::IntoIter;
-pub(crate) use iter::Iter;
+pub use iter::{IntoIter, Iter};
 use node::{Decision, Node};
 use view::View;
 
@@ -533,5 +534,24 @@ fn push_overlapping<'a, V>(
         if region.intersects(t) {
             stack.push((child, region));
         }
+    }
+}
+
+impl<V: PartialEq> FlexTreeCore<V> {
+    /// この木から読んだ `iter` を、木に問い合わせながら時間方向に結合する。
+    pub(crate) fn time_interval<'a>(
+        &'a self,
+        iter: impl Iterator<Item = (FlexId, &'a V)>,
+        allowed: &AllowedIntervals,
+    ) -> impl Iterator<Item = (RangeId, &'a V)> {
+        Coalescer::coalesce(
+            iter.map(Ok),
+            |probe| Ok::<_, Infallible>(self.get_overlapping([probe]).collect()),
+            allowed,
+        )
+        .map(|item| {
+            let Ok(item) = item;
+            item
+        })
     }
 }

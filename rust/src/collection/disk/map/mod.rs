@@ -6,14 +6,15 @@ mod overlay;
 #[cfg(test)]
 mod test;
 
-pub use self::iter::Iter;
 use self::{edit::Op, overlay::Overlay};
 use crate::collection::disk::{IoStats, io::PagedFile};
 use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Node, NodePage, Page, PageId, ValueCodec, ValueType,
     VariantsPage,
 };
-use crate::collection::{SpatialIdIter, mem, time_reconstruct};
+use crate::collection::{
+    SpatialIdIter, SpatialIdStream, mem, time_interval::Coalescer, time_reconstruct,
+};
 use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
 use crate::{
     AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, SingleId, StorageError, ZoomLevel,
@@ -22,6 +23,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use core::iter::FusedIterator;
 use core::task::{Context, Poll, Waker};
 use core::{future, marker::PhantomData, pin::pin};
+use futures_util::{Stream, StreamExt, stream};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::{io, path::Path};
@@ -215,9 +217,24 @@ impl<V: DiskValue> SpatialIdMap<V> {
         Ok(SpatialIdIter::new(found.into_iter()))
     }
 
-    /// マップに保持されているすべての空間と値のペアを、ページ単位で同期的に読み出しながら返す。
-    pub fn iter(&self) -> SpatialIdIter<Iter<'_, V>> {
-        SpatialIdIter::new(Iter::new(self, None))
+    /// マップに保持されているすべての空間と値のペアを、ページを読みながら返す。
+    ///
+    /// 返した列の `time_interval` で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
+    pub fn iter(&self) -> SpatialIdStream<impl Stream<Item = Result<(FlexId, V), Error>>, &Self> {
+        SpatialIdStream::with_source(Box::pin(self.stream_leaves(&[RangeId::WHOLE])), self)
+    }
+
+    /// `targets` と重なる葉を、ページを非同期に読みながら返す。
+    pub(super) fn stream_leaves<'a>(
+        &'a self,
+        targets: &'a [RangeId],
+    ) -> impl Stream<Item = Result<(FlexId, V), Error>> + 'a {
+        let (file, codec) = (&self.file, &self.codec);
+        let read = move |ids: Vec<_>| async move { file.read_many(&ids).await };
+        stream::once(self.read_roots()).flat_map(move |roots| match roots {
+            Ok(roots) => Leaves::stream(roots, targets, codec, read).left_stream(),
+            Err(err) => stream::once(async move { Err(err.into()) }).right_stream(),
+        })
     }
 
     /// ここまでの変更をファイルに残す。
@@ -583,5 +600,32 @@ impl<V: DiskValue + Ord> SpatialIdMap<V> {
         )
         .await?;
         Ok(range)
+    }
+}
+
+impl<St, V> SpatialIdStream<St, &SpatialIdMap<V>>
+where
+    St: Stream<Item = Result<(FlexId, V), Error>> + Unpin,
+    V: DiskValue + PartialEq,
+{
+    /// 空間の形と値が同じで時間方向に隣り合う要素を最長まで結合し、`allowed` のうち区間を割り切る最も粗い単位で表した
+    /// [`RangeId`] と値を返す。**ズームレベルは変えない**。
+    ///
+    /// 全件を集めずに、ページを読みながら結合を進める。読み出しに失敗すると、その位置で [`Err`] を返して終わる。
+    pub fn time_interval(
+        self,
+        allowed: &AllowedIntervals,
+    ) -> SpatialIdStream<impl Stream<Item = Result<(RangeId, V), Error>>> {
+        let (input, map) = self.into_parts();
+        let merged = Coalescer::coalesce_stream(
+            input,
+            move |probe| async move {
+                map.get_overlapping(RangeId::from(probe))
+                    .await
+                    .map(SpatialIdIter::flex_ids)
+            },
+            allowed,
+        );
+        SpatialIdStream::new(Box::pin(merged))
     }
 }

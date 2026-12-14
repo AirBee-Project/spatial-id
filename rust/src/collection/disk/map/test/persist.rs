@@ -35,7 +35,7 @@ async fn abort_discards_changes_after_last_commit() {
     disk.insert(b, 3).await.unwrap();
     disk.clear();
     disk.abort();
-    assert_eq!(entries(&disk), mem_entries(&committed));
+    assert_eq!(entries(&disk).await, mem_entries(&committed));
 
     disk.insert(b, 3).await.unwrap();
     committed.insert(b, 3);
@@ -43,7 +43,7 @@ async fn abort_discards_changes_after_last_commit() {
     disk.close().await.unwrap();
 
     let reopened = DiskMap::<u32>::open(&file.0).await.unwrap();
-    assert_eq!(entries(&reopened), mem_entries(&committed));
+    assert_eq!(entries(&reopened).await, mem_entries(&committed));
     reopened.close().await.unwrap();
 }
 
@@ -136,7 +136,7 @@ async fn enum_matches_variants_by_name() {
     let mut expected = MemMap::<ReorderedRisk>::new();
     expected.insert(a, ReorderedRisk::High);
     expected.insert(b, ReorderedRisk::Low);
-    assert_eq!(entries(&disk), mem_entries(&expected));
+    assert_eq!(entries(&disk).await, mem_entries(&expected));
     disk.close().await.unwrap();
 
     let mut disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
@@ -153,7 +153,7 @@ async fn enum_matches_variants_by_name() {
     let mut expected = MemMap::<Risk>::new();
     expected.insert(a, Risk::High);
     expected.insert(b, Risk::High);
-    assert_eq!(entries(&disk), mem_entries(&expected));
+    assert_eq!(entries(&disk).await, mem_entries(&expected));
     disk.close().await.unwrap();
 
     let extended = TempFile::new();
