@@ -246,3 +246,27 @@ describe("RangeId.parse（文字列からの復元）", () => {
     expect(() => RangeId.parse("4/-3:29/8:9/5:10")).toThrow(SpatialIdError);
   });
 });
+
+describe("RangeId.spatialChildrenAtZoom", () => {
+  it("空間を細かいズームの子の範囲に広げ、時間は残す", () => {
+    const id = RangeId.create(5, [-3, 29], [8, 9], [5, 10]).timeWith(3600, 7);
+    const children = id.spatialChildrenAtZoom(6);
+    expect(children.toString()).toBe(
+      RangeId.create(6, [-6, 59], [16, 19], [10, 21])
+        .timeWith(3600, 7)
+        .toString(),
+    );
+    expect(id.spatialChildrenAtZoom(5)).toBe(id);
+  });
+
+  it("浅いズームと範囲外のズームでは例外を投げる", () => {
+    const id = RangeId.create(5, 0, 0, 0);
+    expect(() => id.spatialChildrenAtZoom(4)).toThrow(SpatialIdError);
+    expect(() => id.spatialChildrenAtZoom(99)).toThrow(SpatialIdError);
+    for (const z of [-1, 4.5]) {
+      expect(() => id.spatialChildrenAtZoom(z)).toThrow(
+        expect.objectContaining({ info: { kind: "ZOutOfRange", z } }),
+      );
+    }
+  });
+});

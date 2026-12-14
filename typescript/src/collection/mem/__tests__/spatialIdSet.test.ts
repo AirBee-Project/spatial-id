@@ -263,6 +263,17 @@ describe("SpatialIdSet の時間方向の読み出し", () => {
     ).toEqual(["12/0/3638/1614_3600/0:1"]);
   });
 
+  it("結合した列では flexIds を呼べない", () => {
+    const merged = set.iter().timeInterval(AllowedIntervals.calendar());
+    // @ts-expect-error 結合した列の要素は木が持つ FlexId ではない
+    expect(() => merged.flexIds()).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error timeInterval は iter() が返したものでだけ使える
+      set.get(id).timeInterval(AllowedIntervals.calendar()),
+    ).toThrow(TypeError);
+    expect([...set.iter().flexIds()]).toHaveLength(set.count());
+  });
+
   it("timeInterval の singleIds は単位ごとの SingleId に展開する", () => {
     const ids = [
       ...set.iter().timeInterval(AllowedIntervals.calendar()).singleIds(),
@@ -289,6 +300,15 @@ describe("SpatialIdSet の時間方向の読み出し", () => {
     expect(() => new SpatialIdSet().iter().singleIdsAtZoom(99)).toThrow(
       SpatialIdError,
     );
+  });
+
+  it("iter は最初に取り出すときに中身を読み、以後は同じ中身を返す", () => {
+    const lazy = new SpatialIdSet([SingleId.create(3, 0, 1, 1)]);
+    const it = lazy.iter();
+    lazy.insert(SingleId.create(3, 0, 2, 2));
+    expect([...it]).toHaveLength(2);
+    lazy.insert(SingleId.create(3, 0, 3, 3));
+    expect([...it]).toHaveLength(2);
   });
 });
 
