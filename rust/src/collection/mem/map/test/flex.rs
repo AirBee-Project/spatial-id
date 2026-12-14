@@ -2,7 +2,7 @@
 mod tests {
     use alloc::vec::Vec;
 
-    use crate::{FlexId, RangeId, SingleId, SpatialIdMap};
+    use crate::{AllowedIntervals, FlexId, RangeId, SingleId, SpatialIdMap};
 
     fn sample() -> SpatialIdMap<i32> {
         let mut table = SpatialIdMap::new();
@@ -95,6 +95,24 @@ mod tests {
         assert_eq!(
             table.clone().into_iter().single_ids().collect::<Vec<_>>(),
             as_single(into_flex)
+        );
+
+        let ref_range: Vec<_> = (&table).into_iter().map(|(id, v)| (id, *v)).collect();
+        assert_eq!(
+            ref_range,
+            table.iter().map(|(id, v)| (id, *v)).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            (&table)
+                .into_iter()
+                .time_interval(AllowedIntervals::calendar())
+                .map(|(id, v)| (id, *v))
+                .collect::<Vec<_>>(),
+            table
+                .iter()
+                .time_interval(AllowedIntervals::calendar())
+                .map(|(id, v)| (id, *v))
+                .collect::<Vec<_>>()
         );
     }
 

@@ -190,3 +190,168 @@ impl<'a, W: PartialEq + Clone, E> Coalescer<'a, W, E> {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{AllowedIntervals, FlexId, RangeId, SpatialId, SpatialIdMap, SpatialIdSet};
+    use alloc::string::{String, ToString};
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use core::fmt::Debug;
+    use proptest::prelude::*;
+
+    /// 2の冪乗の境界（2^20 秒）をまたぐ時間の窓。木は時間をこの境界で分けて持つ。
+    const BASE: u64 = (1 << 20) - 40;
+    const SPAN: u64 = 96;
+    /// 作る要素の空間のズームレベルの上限。
+    const Z: u8 = 2;
+
+    /// 確定した要素は次の入力を読む前に返し、失敗のあとは何も返さない。
+    #[test]
+    fn yields_settled_before_reading_and_stops_after_err() {
+        let mut set = SpatialIdSet::new();
+        set.insert(crate::SingleId::new(3, 0, 0, 0).unwrap());
+        let whole_time = set.iter().flex_ids().next().unwrap();
+
+        let pulled = core::cell::Cell::new(0);
+        let input = [Ok((whole_time, 1u8)), Err("read"), Ok((whole_time, 2))]
+            .into_iter()
+            .inspect(|_| pulled.set(pulled.get() + 1));
+        let mut out =
+            super::Coalescer::coalesce(input, |_| Ok(Vec::new()), AllowedIntervals::calendar());
+
+        assert!(matches!(out.next(), Some(Ok((_, 1)))));
+        assert_eq!(pulled.get(), 1);
+        assert_eq!(out.next(), Some(Err("read")));
+        assert_eq!(out.next(), None);
+        assert_eq!(pulled.get(), 2);
+    }
+
+    /// 入力の要素を、空間の形と値ごとに時間順に並べ、隣り合うものをつないだ `(空間, 値, 開始秒, 終了秒)`。
+    fn expected<V: Ord + Clone>(
+        input: impl IntoIterator<Item = (FlexId, V)>,
+    ) -> Vec<(String, V, u64, u64)> {
+        let mut pieces: Vec<(String, V, u64, u64)> = input
+            .into_iter()
+            .map(|(id, value)| {
+                let (start, end) = id.seconds_range();
+                (
+                    RangeId::from(id.time_cleared()).to_string(),
+                    value,
+                    start,
+                    end,
+                )
+            })
+            .collect();
+        pieces.sort();
+        let mut out: Vec<(String, V, u64, u64)> = Vec::new();
+        for piece in pieces {
+            match out.last_mut() {
+                Some(last) if last.0 == piece.0 && last.1 == piece.1 && last.3 == piece.2 => {
+                    last.3 = piece.3;
+                }
+                _ => out.push(piece),
+            }
+        }
+        out
+    }
+
+    /// `output` が、入力の要素を形と値ごとにつないだものとちょうど同じで、`{i}` が区間を割り切る最も粗い候補であることを確かめる。
+    fn check<V: Ord + Clone + Debug>(
+        output: Vec<(RangeId, V)>,
+        input: impl IntoIterator<Item = (FlexId, V)>,
+        allowed: &AllowedIntervals,
+    ) -> Result<(), TestCaseError> {
+        let mut got = Vec::new();
+        for (range, value) in output {
+            let (start, end) = range.seconds_range();
+            prop_assert_eq!(range.i(), allowed.coarsest_dividing(start, end));
+            got.push((range.time_cleared().to_string(), value, start, end));
+        }
+        got.sort();
+        prop_assert_eq!(got, expected(input));
+        Ok(())
+    }
+
+    fn arb_entry() -> impl Strategy<Value = (RangeId, u8)> {
+        (
+            1u8..=Z,
+            prop::sample::select(vec![1u64, 2, 3, 4, 6, 8, 12, 16]),
+            0..SPAN,
+            1u64..=4,
+            0u8..3,
+            any::<[u32; 6]>(),
+        )
+            .prop_filter_map(
+                "時間の窓に収まらない",
+                |(z, i, offset, n, value, r)| {
+                    let size = 1u32 << z;
+                    let pick = |a: u32, b: u32| {
+                        let (a, b) = (a % size, b % size);
+                        [a.min(b), a.max(b)]
+                    };
+                    let [f0, f1] = pick(r[0], r[1]);
+                    let t0 = (BASE + offset).div_ceil(i);
+                    let t1 = t0 + n - 1;
+                    if (t1 + 1) * i > BASE + SPAN {
+                        return None;
+                    }
+                    let id = RangeId::new(
+                        z,
+                        [f0 as i32, f1 as i32],
+                        pick(r[2], r[3]),
+                        pick(r[4], r[5]),
+                    )
+                    .ok()?
+                    .time_with(i, [t0, t1])
+                    .ok()?;
+                    Some((id, value))
+                },
+            )
+    }
+
+    fn arb_allowed() -> impl Strategy<Value = AllowedIntervals> {
+        prop::sample::subsequence(vec![2u64, 4, 6, 8, 12, 16, 60], 0..4).prop_map(|seconds| {
+            AllowedIntervals::new(
+                seconds
+                    .into_iter()
+                    .map(|s| crate::Interval::new(s).unwrap()),
+            )
+        })
+    }
+
+    fn map_of(entries: &[(RangeId, u8)]) -> SpatialIdMap<u8> {
+        let mut map = SpatialIdMap::new();
+        for &(id, value) in entries {
+            map.insert(id, value);
+        }
+        map
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn map_time_interval_joins_same_shapes(
+            entries in prop::collection::vec(arb_entry(), 0..8),
+            allowed in arb_allowed(),
+        ) {
+            let map = map_of(&entries);
+            let output = map.iter().time_interval(&allowed).map(|(r, v)| (r, *v)).collect();
+            check(output, map.iter().flex_ids().map(|(id, v)| (id, *v)), &allowed)?;
+        }
+
+        #[test]
+        fn set_time_interval_joins_same_shapes(
+            entries in prop::collection::vec(arb_entry(), 0..8),
+            allowed in arb_allowed(),
+        ) {
+            let mut set = SpatialIdSet::new();
+            for &(id, _) in &entries {
+                set.insert(id);
+            }
+            let output = set.iter().time_interval(&allowed).map(|r| (r, ())).collect();
+            check(output, set.iter().flex_ids().map(|id| (id, ())), &allowed)?;
+        }
+    }
+}

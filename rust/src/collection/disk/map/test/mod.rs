@@ -2,6 +2,7 @@ mod flex;
 mod insert;
 mod persist;
 mod query;
+mod time_interval;
 
 use crate::RangeId;
 use crate::collection::DiskValue;

@@ -2,7 +2,7 @@
 mod tests {
     use alloc::vec::Vec;
 
-    use crate::{FlexId, RangeId, SingleId, SpatialIdSet};
+    use crate::{AllowedIntervals, FlexId, RangeId, SingleId, SpatialIdSet};
 
     fn sample() -> SpatialIdSet {
         let mut set = SpatialIdSet::new();
@@ -74,6 +74,20 @@ mod tests {
         assert_eq!(
             set.clone().into_iter().single_ids().collect::<Vec<_>>(),
             as_single(into_flex)
+        );
+
+        assert_eq!(
+            (&set).into_iter().collect::<Vec<_>>(),
+            set.iter().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            (&set)
+                .into_iter()
+                .time_interval(AllowedIntervals::calendar())
+                .collect::<Vec<_>>(),
+            set.iter()
+                .time_interval(AllowedIntervals::calendar())
+                .collect::<Vec<_>>()
         );
     }
 
