@@ -437,8 +437,7 @@ impl FlexId {
     /// FlexId の PartialOrd に沿って並べ替えるためのキーを返す。
     ///
     /// 先に割る位置を上位ビットとし、各位置の側（上側なら 1、割られていなければ 0）を並べた値。
-    /// FlexId の Z-order 列（[`QueryIter`](crate::query::QueryIter) が満たす列）は、
-    /// このキーの狭義の昇順に並ぶ。
+    /// FlexId の Z-order 列は、このキーの狭義の昇順に並ぶ。
     #[cfg(any(feature = "unstable", test))]
     pub fn zorder_key(&self) -> u128 {
         /// 下位 30 ビットを `b_29` が bit 116、`b_0` が bit 0 に来るよう 4 ビットおきに広げる。

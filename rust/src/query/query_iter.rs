@@ -11,24 +11,16 @@ use futures_util::stream::BoxStream;
 #[cfg(target_arch = "wasm32")]
 use futures_util::stream::LocalBoxStream as BoxStream;
 
-/// [`Source::read_async`](crate::query::Source::read_async) が返す、要素を非同期に返す列。
-/// 要素の並びは [`QueryIter`] と同じく FlexId の Z-order 列である。
+/// 入力源が要素を非同期に返す列。要素の並びは [`QueryIter`] と同じく FlexId の Z-order 列である。
 ///
 /// ネイティブでは `futures_util::stream::BoxStream`、wasm32 では [`Send`] を要求しない `LocalBoxStream` になる。
 pub type QueryStream<'a, V> = BoxStream<'a, Result<(FlexId, V), Error>>;
 
 /// 演算子の間を流れる `(FlexId, V)` の列。FlexId の Z-order 列である。
+// 非公開モジュール内の pub 型として、クレート外からは参照不可に保ちつつ sealed トレイトから返せるようにする
 pub struct QueryIter<'a, V>(Box<dyn Iterator<Item = Result<(FlexId, V), Error>> + Send + 'a>);
 
 impl<'a, V> QueryIter<'a, V> {
-    /// 制約を満たす `iter` を包む。制約を守るのは呼び出し側の責任。
-    #[cfg(feature = "unstable")]
-    pub fn from_ordered(
-        iter: impl Iterator<Item = Result<(FlexId, V), Error>> + Send + 'a,
-    ) -> Self {
-        Self::new(iter)
-    }
-
     /// 制約を満たす `iter` を包む。制約を守るのは呼び出し側の責任。
     pub(crate) fn new(iter: impl Iterator<Item = Result<(FlexId, V), Error>> + Send + 'a) -> Self {
         #[cfg(debug_assertions)]

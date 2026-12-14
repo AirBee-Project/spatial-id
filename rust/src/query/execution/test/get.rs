@@ -259,20 +259,22 @@ fn get_zoom_out_wrapped_target_matches_whole() {
 /// 1つ値を返したあと、読み出しに失敗する入力源。
 struct FailingSource;
 
-impl crate::Source for FailingSource {
-    type Value = u32;
-    type Mode = crate::query::ReadSync;
-
+impl crate::query::SourceSealed<u32> for FailingSource {
     fn read_async<'a>(
         &'a self,
         targets: &'a [crate::RangeId],
     ) -> crate::query::QueryStream<'a, u32> {
-        let items = crate::query::SyncSource::read(self, targets).unwrap();
+        let items = crate::query::SyncSourceSealed::read(self, targets).unwrap();
         alloc::boxed::Box::pin(futures_util::stream::iter(items))
     }
 }
 
-impl crate::query::SyncSource for FailingSource {
+impl crate::Source for FailingSource {
+    type Value = u32;
+    type Mode = crate::query::ReadSync;
+}
+
+impl crate::query::SyncSourceSealed<u32> for FailingSource {
     fn read<'a>(
         &'a self,
         _targets: &[crate::RangeId],
@@ -286,6 +288,8 @@ impl crate::query::SyncSource for FailingSource {
         Ok(crate::query::query_iter::QueryIter::new(items.into_iter()))
     }
 }
+
+impl crate::query::SyncSource for FailingSource {}
 
 #[test]
 fn get_yields_source_errors() {

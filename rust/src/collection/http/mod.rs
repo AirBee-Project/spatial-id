@@ -8,7 +8,7 @@ use crate::collection::format::{
 use crate::collection::time_interval::Coalescer;
 use crate::collection::{SpatialIdIter, SpatialIdStream};
 use crate::id::flex_id::ops::OverlapTargets;
-use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
+use crate::query::{QueryStream, ReadAsync, SafeValue, Source, SourceSealed};
 use crate::{AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, StorageError, ZoomLevel};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::iter;
@@ -390,10 +390,7 @@ impl<V> fmt::Debug for SpatialIdMap<V> {
     }
 }
 
-impl<V: DiskValue + SafeValue + 'static> Source for SpatialIdMap<V> {
-    type Value = V;
-    type Mode = ReadAsync;
-
+impl<V: DiskValue + SafeValue + 'static> SourceSealed<V> for SpatialIdMap<V> {
     fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
         Box::pin(Leaves::stream(
             self.roots,
@@ -402,4 +399,9 @@ impl<V: DiskValue + SafeValue + 'static> Source for SpatialIdMap<V> {
             move |ids| self.read_pages(ids),
         ))
     }
+}
+
+impl<V: DiskValue + SafeValue + 'static> Source for SpatialIdMap<V> {
+    type Value = V;
+    type Mode = ReadAsync;
 }

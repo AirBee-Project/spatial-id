@@ -70,7 +70,7 @@
 - **定義**: 隣り合う `FlexId` が FlexId の PartialOrd で狭義に増加する `(FlexId, V)` の列。推移律により、どの 2 要素も前の要素が小さく、互いに素である。
 - **特徴**: `QueryIter` が満たす条件である。互いに素であるだけでは満たさない。同じ形状でも列は一意に定まらず、同じ値の隣接する領域がまとめられているとは限らない。
 - **命名規則**: 「Z-ordered sequence」「カノニカル順の列」とは書かず、**FlexId の Z-order 列** と書く。
-- **コード例**: `QueryIter::from_ordered`
+- **コード例**: `QueryIter::new`
 
 ### FlexId のカノニカル列
 

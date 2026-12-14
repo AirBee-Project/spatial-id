@@ -1,9 +1,17 @@
 use super::core::FlexTreeCore;
 use crate::query::SafeValue;
-use crate::query::{QueryIter, QueryStream, ReadSync, Source, SyncSource};
+use crate::query::{
+    QueryIter, QueryStream, ReadSync, Source, SourceSealed, SyncSource, SyncSourceSealed,
+};
 use crate::{Error, FlexId, RangeId, SpatialIdMap};
 use alloc::boxed::Box;
 use futures_util::stream;
+
+impl<V: SafeValue + 'static> SourceSealed<V> for SpatialIdMap<V> {
+    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
+        Box::pin(stream::iter(read(&self.inner, targets)))
+    }
+}
 
 impl<V> Source for SpatialIdMap<V>
 where
@@ -11,20 +19,15 @@ where
 {
     type Value = V;
     type Mode = ReadSync;
-
-    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
-        Box::pin(stream::iter(read(&self.inner, targets)))
-    }
 }
 
-impl<V> SyncSource for SpatialIdMap<V>
-where
-    V: SafeValue + 'static,
-{
+impl<V: SafeValue + 'static> SyncSourceSealed<V> for SpatialIdMap<V> {
     fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, V>, Error> {
         Ok(read(&self.inner, targets))
     }
 }
+
+impl<V> SyncSource for SpatialIdMap<V> where V: SafeValue + 'static {}
 
 fn read<'a, V: SafeValue + 'static>(
     tree: &'a FlexTreeCore<V>,
