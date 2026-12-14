@@ -53,6 +53,75 @@ impl fmt::Display for ValueType {
     }
 }
 
+impl serde::Serialize for ValueType {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Empty => serializer.serialize_str("empty"),
+            Self::Boolean => serializer.serialize_str("boolean"),
+            Self::Uint8 => serializer.serialize_str("uint8"),
+            Self::Uint16 => serializer.serialize_str("uint16"),
+            Self::Uint32 => serializer.serialize_str("uint32"),
+            Self::Uint64 => serializer.serialize_str("uint64"),
+            Self::Int8 => serializer.serialize_str("int8"),
+            Self::Int16 => serializer.serialize_str("int16"),
+            Self::Int32 => serializer.serialize_str("int32"),
+            Self::Int64 => serializer.serialize_str("int64"),
+            Self::String => serializer.serialize_str("string"),
+            Self::Enum(variants) => variants.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ValueType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = ValueType;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a value type name or an array of enum variant names")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<ValueType, E> {
+                match v {
+                    "empty" => Ok(ValueType::Empty),
+                    "boolean" => Ok(ValueType::Boolean),
+                    "uint8" => Ok(ValueType::Uint8),
+                    "uint16" => Ok(ValueType::Uint16),
+                    "uint32" => Ok(ValueType::Uint32),
+                    "uint64" => Ok(ValueType::Uint64),
+                    "int8" => Ok(ValueType::Int8),
+                    "int16" => Ok(ValueType::Int16),
+                    "int32" => Ok(ValueType::Int32),
+                    "int64" => Ok(ValueType::Int64),
+                    "string" => Ok(ValueType::String),
+                    _ => Err(E::unknown_variant(
+                        v,
+                        &[
+                            "empty", "boolean", "uint8", "uint16", "uint32", "uint64", "int8",
+                            "int16", "int32", "int64", "string",
+                        ],
+                    )),
+                }
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<ValueType, A::Error> {
+                let mut variants = Vec::new();
+                while let Some(name) = seq.next_element::<String>()? {
+                    variants.push(name);
+                }
+                Ok(ValueType::Enum(variants))
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
 /// disk 形式の SpatialIdMap に入れられる値。値とバイト列を相互に変換する。
 ///
 /// [`ValueType`] の表の型だけが実装する。列挙型は同じ名前の derive マクロで実装でき、

@@ -3,12 +3,16 @@
 mod execution;
 pub mod merge_policy;
 pub(crate) mod ops;
+#[cfg(any(test, feature = "unstable"))]
+mod plan;
 mod query_iter;
 mod traits;
 
 pub use crate::error::QueryError;
 pub use execution::QueryOutput;
 pub use ops::unary::falloff::FalloffPattern;
+#[cfg(feature = "unstable")]
+pub use plan::{Axis, MergePolicyKind, QueryPlan, QueryValue};
 pub use query_iter::{QueryIter, QueryStream};
 pub(crate) use traits::{
     AsyncBox, BinaryOperator, DynSource, DynUnary, SyncBox, UnaryNode, UnaryOperator,
@@ -79,6 +83,13 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
             (lhs, rhs) => QueryNode::Binary(Arc::new(op), Box::new(lhs), Box::new(rhs)),
         };
         Query::new(node)
+    }
+}
+
+impl<V: SafeValue + 'static> Query<V, ReadSync> {
+    /// 同期で評価できる [`Query`] を、非同期の評価経路へ渡せる [`ReadAsync`] へ変換する。
+    pub fn into_async(self) -> Query<V, ReadAsync> {
+        Query::new(self.0)
     }
 }
 

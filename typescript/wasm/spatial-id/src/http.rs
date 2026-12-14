@@ -23,15 +23,6 @@ trait Decode: Send + Sync + 'static {
 
     fn to_value(&self, value: Self::Disk) -> Result<Value, JsErrorKind>;
 
-    fn to_int(&self, value: Self::Disk) -> Result<i64, JsErrorKind> {
-        match self.to_value(value)? {
-            Value::Int(n) => Ok(n),
-            _ => Err(JsErrorKind::Type(
-                "a numeric query value must be an integer",
-            )),
-        }
-    }
-
     /// `[ID の数値列, 値の配列]` を返す。
     fn encode_entries(
         &self,
@@ -53,7 +44,7 @@ macro_rules! integer_decode {
             fn to_value(&self, value: $t) -> Result<Value, JsErrorKind> {
                 i64::try_from(value)
                     .ok()
-                    .and_then(Value::int)
+                    .and_then(crate::value::safe_int)
                     .ok_or(JsErrorKind::Range("a value exceeds the safe integer range"))
             }
         }
@@ -122,23 +113,6 @@ impl<D: Decode> Source for SharedJs<D> {
     }
 }
 
-/// 開いたコレクションを、数値演算用の `i64` として Query の入力にする。
-struct SharedInt<D: Decode>(Arc<Remote<D>>, Failure);
-
-impl<D: Decode> Source for SharedInt<D> {
-    type Value = i64;
-    type Mode = ReadAsync;
-
-    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, i64> {
-        Box::pin(self.0.map.read_async(targets).map(|item| {
-            item.and_then(|(id, value)| {
-                let value = self.0.decode.to_int(value).map_err(|e| self.1.fail(e))?;
-                Ok((id, value))
-            })
-        }))
-    }
-}
-
 /// 値の型を消した [`Remote`]。値の型はファイルを開くときにしか決まらない。
 ///
 /// 返す Future が `'static` になるよう、`Arc` で受け取る。
@@ -160,8 +134,6 @@ pub(crate) trait RemoteMap: Send + Sync {
     fn is_empty(&self) -> bool;
 
     fn query_js(self: Arc<Self>, failure: &Failure) -> Inner<Value, ReadAsync>;
-
-    fn query_int(self: Arc<Self>, failure: &Failure) -> Inner<i64, ReadAsync>;
 }
 
 impl<D: Decode> RemoteMap for Remote<D> {
@@ -210,10 +182,6 @@ impl<D: Decode> RemoteMap for Remote<D> {
 
     fn query_js(self: Arc<Self>, failure: &Failure) -> Inner<Value, ReadAsync> {
         SharedJs(self, failure.clone()).query()
-    }
-
-    fn query_int(self: Arc<Self>, failure: &Failure) -> Inner<i64, ReadAsync> {
-        SharedInt(self, failure.clone()).query()
     }
 }
 

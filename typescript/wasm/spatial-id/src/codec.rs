@@ -122,7 +122,7 @@ pub(crate) fn encode_entries<V: Borrow<Value>>(
     let values = Array::new();
     for (id, value) in entries {
         id.encode(&mut ids);
-        values.push(&value.borrow().to_js());
+        values.push(&crate::value::to_js(value.borrow()));
     }
     Array::of2(&Float64Array::from(ids.as_slice()), &values)
 }

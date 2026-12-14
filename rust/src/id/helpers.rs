@@ -51,7 +51,8 @@ pub fn altitude(f: f64, z: u8) -> f64 {
 }
 
 /// 座標軸のどちら側かを表す。
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum Side {
     /// 座標が小さい方 (Left, Down, Low-F)
