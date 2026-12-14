@@ -39,10 +39,12 @@ impl FalloffAxis {
 }
 
 /// [`Query::falloff_f`](crate::query::Query::falloff_f) などで、距離 `d` に応じて値を減らす割合。半径を `r` とする。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum FalloffPattern {
     /// `(r - d) / r`。距離に比例して減る。
+    #[default]
     Linear,
     /// `1 - (d / r)²`。近くではゆっくり、遠くで急に減る。
     QuadraticIn,

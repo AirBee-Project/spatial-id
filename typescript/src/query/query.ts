@@ -57,29 +57,53 @@ type PolicyFor<V> = [V] extends [number]
  */
 type Targets = SpatialId | Iterable<SpatialId> | undefined;
 
-const POLICY: Readonly<Record<MergePolicy, number>> = {
-  overwrite: 0,
-  keepExisting: 1,
-  sum: 2,
-  max: 3,
-  min: 4,
-  average: 5,
-  saturatingSub: 6,
-};
+type Axis = "f" | "x" | "y";
 
-const PATTERN: Readonly<Record<FalloffPattern, number>> = {
-  linear: 0,
-  quadraticIn: 1,
-  quadraticOut: 2,
-};
+/** Rust 側の `QueryPlan` と同じ構造の JSON 表現。 */
+type QueryPlanNode =
+  | { op: "input"; name: string }
+  | { op: "shift"; axis: Axis; z: number; index: number; input: QueryPlanNode }
+  | {
+      op: "zoomOutFxy";
+      z: number;
+      policy: MergePolicy;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "extrude";
+      axis: Axis;
+      z: number;
+      start: number;
+      end: number;
+      policy: MergePolicy;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "falloff";
+      axis: Axis;
+      z: number;
+      radius: number;
+      direction?: "upper" | "lower" | undefined;
+      pattern?: FalloffPattern | undefined;
+      policy: MergePolicy;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "remapOr";
+      table: [unknown, unknown][];
+      default: unknown;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "merge";
+      policy: MergePolicy;
+      lhs: QueryPlanNode;
+      rhs: QueryPlanNode;
+    };
 
-// Wasm の Query が受け取る番号
-const AXIS = { f: 0, x: 1, y: 2 } as const;
+type BoundSource = SpatialIdMap<SpatialIdValue> | AnyHttpMap;
 
-type Axis = (typeof AXIS)[keyof typeof AXIS];
-
-/** Wasm の Query に、自身の入力と演算を後置記法で積む。 */
-type Emit = (raw: RawQuery, numeric: boolean) => void;
+let nextInputId = 0;
 
 /**
  * メモリ上のコレクションだけを入力にした {@link Query} の読み方。評価の結果をそのまま返す。
@@ -184,18 +208,21 @@ export class Query<
   V extends SpatialIdValue = SpatialIdValue,
   M extends ReadMode = ReadSync,
 > {
-  private readonly emit: Emit;
+  private readonly plan: QueryPlanNode;
+  private readonly sources: ReadonlyMap<string, BoundSource>;
   /** 型の `M` は実行時には残らないので、評価の仕方を選ぶために持つ。 */
   private readonly async: boolean;
-  /** 数値の演算や数値の規則を含むか。Wasm 側の入力を `i64` で読むか決める。 */
-  private readonly numeric: boolean;
   // 型引数の M を構造に残し、ReadSync と ReadAsync の Query を区別させる
   declare private readonly mode: M;
 
-  private constructor(emit: Emit, async: boolean, numeric = false) {
-    this.emit = emit;
+  private constructor(
+    plan: QueryPlanNode,
+    sources: ReadonlyMap<string, BoundSource>,
+    async: boolean,
+  ) {
+    this.plan = plan;
+    this.sources = sources;
     this.async = async;
-    this.numeric = numeric;
   }
 
   /**
@@ -210,30 +237,20 @@ export class Query<
   public static from<V extends SpatialIdValue>(
     source: HttpSpatialIdMap<V>,
   ): Query<V, ReadAsync>;
-  public static from(
-    source: SpatialIdMap<SpatialIdValue> | AnyHttpMap,
-  ): Query<SpatialIdValue, ReadMode> {
+  public static from(source: BoundSource): Query<SpatialIdValue, ReadMode> {
     return Query.of(source);
-  }
-
-  /** `source` を Wasm の Query に積む。解放済みかは評価するときに確かめるので、Wasm の値は積むときに読む。 */
-  private static input(
-    source: SpatialIdMap<SpatialIdValue> | AnyHttpMap,
-  ): Emit {
-    // 公開型に Wasm の値の型を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
-    /* biome-ignore-start lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
-    if (source instanceof HttpSpatialIdMap) {
-      return (raw, numeric) => raw.pushHttpMap(source["owner"].raw, numeric);
-    }
-    return (raw, numeric) => raw.pushMap(source["owner"].raw, numeric);
-    /* biome-ignore-end lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
   }
 
   private static of(
     source: Source<SpatialIdValue>,
   ): Query<SpatialIdValue, ReadMode> {
     if (source instanceof Query) return source;
-    return new Query(Query.input(source), source instanceof HttpSpatialIdMap);
+    const name = `$${nextInputId++}`;
+    return new Query(
+      { op: "input", name },
+      new Map([[name, source]]),
+      source instanceof HttpSpatialIdMap,
+    );
   }
 
   private static encodeTargets(targets: Targets): Float64Array | undefined {
@@ -247,55 +264,31 @@ export class Query<
     return out;
   }
 
-  private static isNumericPolicy(policy: MergePolicy): boolean {
-    return policy !== "overwrite" && policy !== "keepExisting";
+  private static toJsonValue(value: SpatialIdValue): unknown {
+    return value === undefined ? null : value;
   }
 
-  private chain(op: (raw: RawQuery) => void, numeric = false): Query<V, M> {
-    return new Query(
-      (raw, asInt) => {
-        this.emit(raw, asInt);
-        op(raw);
-      },
-      this.async,
-      this.numeric || numeric,
-    );
-  }
-
-  private binary<S>(
-    source: Source<SpatialIdValue>,
-    op: (raw: RawQuery) => void,
-    numeric = false,
-  ): Query<V, Join<M, ModeOf<S>>> {
-    const other = Query.of(source);
-    return new Query(
-      (raw, asInt) => {
-        this.emit(raw, asInt);
-        other.emit(raw, asInt);
-        op(raw);
-      },
-      this.async || other.async,
-      this.numeric || other.numeric || numeric,
-    );
+  private wrap<W extends SpatialIdValue = V>(plan: QueryPlanNode): Query<W, M> {
+    return new Query<W, M>(plan, this.sources, this.async);
   }
 
   private shift(axis: Axis, z: number, index: number): Query<V, M> {
-    return this.chain((raw) => raw.shift(axis, z, index));
+    return this.wrap({ op: "shift", axis, z, index, input: this.plan });
   }
 
   /** ズームレベル `z` のインデックスで、F 方向へ `index` 個分だけ平行移動する。 */
   public shiftF(z: number, index: number): Query<V, M> {
-    return this.shift(AXIS.f, z, index);
+    return this.shift("f", z, index);
   }
 
   /** ズームレベル `z` のインデックスで、X 方向へ `index` 個分だけ平行移動する。 */
   public shiftX(z: number, index: number): Query<V, M> {
-    return this.shift(AXIS.x, z, index);
+    return this.shift("x", z, index);
   }
 
   /** ズームレベル `z` のインデックスで、Y 方向へ `index` 個分だけ平行移動する。 */
   public shiftY(z: number, index: number): Query<V, M> {
-    return this.shift(AXIS.y, z, index);
+    return this.shift("y", z, index);
   }
 
   /**
@@ -304,10 +297,7 @@ export class Query<
    * 値が数値でなければ、`policy` には `overwrite` か `keepExisting` だけを渡せる。
    */
   public zoomOutFxy(z: number, policy: PolicyFor<V>): Query<V, M> {
-    return this.chain(
-      (raw) => raw.zoomOutFxy(z, POLICY[policy]),
-      Query.isNumericPolicy(policy),
-    );
+    return this.wrap({ op: "zoomOutFxy", z, policy, input: this.plan });
   }
 
   private extrude(
@@ -317,10 +307,15 @@ export class Query<
     end: number,
     policy: MergePolicy,
   ): Query<V, M> {
-    return this.chain(
-      (raw) => raw.extrude(axis, z, start, end, POLICY[policy]),
-      Query.isNumericPolicy(policy),
-    );
+    return this.wrap({
+      op: "extrude",
+      axis,
+      z,
+      start,
+      end,
+      policy,
+      input: this.plan,
+    });
   }
 
   /**
@@ -334,7 +329,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude(AXIS.f, z, start, end, policy);
+    return this.extrude("f", z, start, end, policy);
   }
 
   /** {@link Query.extrudeF} と同じだが、X 方向へ引き延ばす。 */
@@ -344,7 +339,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude(AXIS.x, z, start, end, policy);
+    return this.extrude("x", z, start, end, policy);
   }
 
   /** {@link Query.extrudeF} と同じだが、Y 方向へ引き延ばす。 */
@@ -354,7 +349,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude(AXIS.y, z, start, end, policy);
+    return this.extrude("y", z, start, end, policy);
   }
 
   private falloff(
@@ -365,17 +360,16 @@ export class Query<
     policy: MergePolicy,
     options: FalloffOptions | undefined,
   ): Query<number, M> {
-    const direction =
-      options?.direction === undefined
-        ? undefined
-        : options.direction === "upper"
-          ? 1
-          : 0;
-    const pattern = PATTERN[options?.pattern ?? "linear"];
-    return this.chain(
-      (raw) => raw.falloff(axis, z, radius, direction, pattern, POLICY[policy]),
-      true,
-    );
+    return this.wrap({
+      op: "falloff",
+      axis,
+      z,
+      radius,
+      direction: options?.direction,
+      pattern: options?.pattern,
+      policy,
+      input: this.plan,
+    });
   }
 
   /**
@@ -392,7 +386,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff(AXIS.f, z, radius, policy, options);
+    return this.falloff("f", z, radius, policy, options);
   }
 
   /** {@link Query.falloffF} と同じだが、X 方向へ広げる。 */
@@ -403,7 +397,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff(AXIS.x, z, radius, policy, options);
+    return this.falloff("x", z, radius, policy, options);
   }
 
   /** {@link Query.falloffF} と同じだが、Y 方向へ広げる。 */
@@ -414,7 +408,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff(AXIS.y, z, radius, policy, options);
+    return this.falloff("y", z, radius, policy, options);
   }
 
   /**
@@ -427,21 +421,16 @@ export class Query<
     table: Iterable<readonly [V, W]>,
     defaultValue: W,
   ): Query<W, M> {
-    const keys: V[] = [];
-    const values: W[] = [];
+    const entries: [unknown, unknown][] = [];
     for (const [k, v] of table) {
-      keys.push(k);
-      values.push(v);
+      entries.push([Query.toJsonValue(k), Query.toJsonValue(v)]);
     }
-    const inputNumeric = this.numeric;
-    return new Query<W, M>(
-      (raw, asInt) => {
-        this.emit(raw, inputNumeric);
-        raw.remapOr(keys, values, defaultValue, asInt);
-      },
-      this.async,
-      false,
-    );
+    return this.wrap<W>({
+      op: "remapOr",
+      table: entries,
+      default: Query.toJsonValue(defaultValue),
+      input: this.plan,
+    });
   }
 
   /**
@@ -454,18 +443,28 @@ export class Query<
     other: S,
     policy: PolicyFor<V>,
   ): Query<V, Join<M, ModeOf<S>>> {
-    return this.binary<S>(
-      other,
-      (raw) => raw.merge(POLICY[policy]),
-      Query.isNumericPolicy(policy),
+    const rhs = Query.of(other);
+    return new Query<V, Join<M, ModeOf<S>>>(
+      { op: "merge", policy, lhs: this.plan, rhs: rhs.plan },
+      new Map([...this.sources, ...rhs.sources]),
+      this.async || rhs.async,
     );
   }
 
-  /** Wasm の Query を作って演算を積む。積む途中で失敗したら、作った Query を解放してから投げる。 */
+  /** Wasm の Query を作ってソースを結びつける。途中で失敗したら、作った Query を解放してから投げる。 */
   private build(): RawQuery {
-    const raw = new (wasm().Query)();
+    const raw = new (wasm().Query)(JSON.stringify(this.plan));
     try {
-      this.emit(raw, this.numeric);
+      // 公開型に Wasm の値の型を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
+      /* biome-ignore-start lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
+      for (const [name, source] of this.sources) {
+        if (source instanceof HttpSpatialIdMap) {
+          raw.bindHttpMap(name, source["owner"].raw);
+        } else {
+          raw.bindMap(name, source["owner"].raw);
+        }
+      }
+      /* biome-ignore-end lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
     } catch (e) {
       raw.free();
       throw e;

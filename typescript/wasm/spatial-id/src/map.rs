@@ -33,7 +33,7 @@ impl SpatialIdMap {
         id: &[f64],
         #[wasm_bindgen(unchecked_param_type = "unknown")] value: JsValue,
     ) -> Result<(), JsValue> {
-        self.0.insert(decode(id)?, Value::try_from(&value)?);
+        self.0.insert(decode(id)?, crate::value::from_js(&value)?);
         Ok(())
     }
 

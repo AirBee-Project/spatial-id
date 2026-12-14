@@ -80,32 +80,8 @@ export interface RawHttpMap {
 
 export interface RawQuery {
   free(): void;
-  pushMap(map: RawMap, numeric: boolean): void;
-  pushHttpMap(map: RawHttpMap, numeric: boolean): void;
-  shift(axis: number, z: number, index: number): void;
-  zoomOutFxy(z: number, policy: number): void;
-  extrude(
-    axis: number,
-    z: number,
-    start: number,
-    end: number,
-    policy: number,
-  ): void;
-  falloff(
-    axis: number,
-    z: number,
-    radius: number,
-    direction: number | undefined,
-    pattern: number,
-    policy: number,
-  ): void;
-  remapOr(
-    keys: unknown[],
-    values: unknown[],
-    defaultValue: unknown,
-    numericOut: boolean,
-  ): void;
-  merge(policy: number): void;
+  bindMap(name: string, map: RawMap): void;
+  bindHttpMap(name: string, map: RawHttpMap): void;
   validate(): void;
   get(
     targets: Float64Array | undefined,
@@ -123,7 +99,7 @@ export interface RawQuery {
 }
 
 export interface WasmBackend {
-  readonly Query: new () => RawQuery;
+  readonly Query: new (planJson: string) => RawQuery;
   readonly SpatialIdMap: (new () => RawMap) & { fromSet(set: RawSet): RawMap };
   readonly SpatialIdSet: (new () => RawSet) & { fromMap(map: RawMap): RawSet };
   readonly HttpSpatialIdMap: {

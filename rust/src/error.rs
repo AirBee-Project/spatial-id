@@ -64,6 +64,12 @@ pub enum QueryError {
     /// クエリ演算子のパラメータが不正であることを示す。
     InvalidParameter(&'static str),
 
+    /// クエリの計画（JSON 等）が不正であることを示す。
+    InvalidPlan(String),
+
+    /// 演算子が要求する値の型と、実際の値の型が一致しないことを示す。
+    TypeMismatch(&'static str),
+
     /// [`Source`](crate::Source) 実装側で発生した読み取りエラー。
     SourceRead(String),
 }
@@ -238,6 +244,8 @@ impl fmt::Display for QueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             QueryError::InvalidParameter(what) => write!(f, "invalid query parameter: {what}"),
+            QueryError::InvalidPlan(msg) => write!(f, "invalid query plan: {msg}"),
+            QueryError::TypeMismatch(what) => write!(f, "query value type mismatch: {what}"),
             QueryError::SourceRead(msg) => write!(f, "source read failed: {msg}"),
         }
     }
