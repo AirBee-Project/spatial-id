@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 ///
 /// 128 ビットの整数を除く DiskValue のうち、JS のプリミティブで表せるものに限る。
 /// 整数は `Number.isSafeInteger` を満たすものだけを持つ。
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Value {
     /// `()`。JS では `undefined`。
     Empty,

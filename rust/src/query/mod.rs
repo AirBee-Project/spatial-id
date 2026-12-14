@@ -10,7 +10,9 @@ pub use crate::error::QueryError;
 pub use execution::QueryOutput;
 pub use ops::unary::falloff::FalloffPattern;
 pub use query_iter::{QueryIter, QueryStream};
-pub(crate) use traits::{AsyncBox, BinaryOperator, DynSource, SyncBox, UnaryOperator};
+pub(crate) use traits::{
+    AsyncBox, BinaryOperator, DynSource, DynUnary, SyncBox, UnaryNode, UnaryOperator,
+};
 pub use traits::{ReadAsync, ReadMode, ReadSync, SafeValue, Source, SyncSource};
 
 use crate::Error;
@@ -35,7 +37,7 @@ pub(crate) enum QueryNode<V: SafeValue + 'static> {
     Source(Arc<dyn DynSource<V>>),
 
     /// 単項演算
-    Unary(Arc<dyn UnaryOperator<V>>, Box<QueryNode<V>>),
+    Unary(Arc<dyn DynUnary<V>>),
 
     /// 二項演算
     Binary(
@@ -54,12 +56,16 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
         Query(node, PhantomData)
     }
 
-    /// `self` を単項演算子で包む。
-    pub(crate) fn wrap_unary<O>(self, op: O) -> Self
+    /// `self` を単項演算子で包む。エラー状態ならそのエラーを引き継ぐ。
+    pub(crate) fn wrap_unary<W, O>(self, op: O) -> Query<W, M>
     where
-        O: UnaryOperator<V> + 'static,
+        W: SafeValue + 'static,
+        O: UnaryOperator<V, W> + 'static,
     {
-        Query::new(QueryNode::Unary(Arc::new(op), Box::new(self.0)))
+        match self.0 {
+            QueryNode::Error(e) => Query::new(QueryNode::Error(e)),
+            input => Query::new(QueryNode::Unary(Arc::new(UnaryNode { op, input }))),
+        }
     }
 
     /// `self` と `other` を二項演算 `op` で組み合わせる。どちらかがエラー状態なら、そのエラーを返す。
