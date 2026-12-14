@@ -156,6 +156,14 @@ spatial-id = "0.1"
 
 GitHub Releases の tarball からインストールし、モジュールごとのサブパスから import します。
 
+最新の `main` を使う場合は、`ts-dist` ブランチを直接指定してインストールできます。
+
+```bash
+bun add github:AirBee-Project/spatial-id#ts-dist
+# または
+npm install github:AirBee-Project/spatial-id#ts-dist
+```
+
 ## ライセンス
 
 本ソフトウェアは [The Clear BSD License](LICENSE)（`BSD-3-Clause-Clear`）で提供しています。
