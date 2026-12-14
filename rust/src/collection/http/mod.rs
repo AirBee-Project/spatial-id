@@ -6,14 +6,12 @@ use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueCodec, ValueType,
 };
 use crate::collection::time_interval::Coalescer;
-use crate::collection::{SpatialIdIter, SpatialIdStream, time_reconstruct};
-use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
+use crate::collection::{SpatialIdIter, SpatialIdStream};
+use crate::id::flex_id::ops::OverlapTargets;
 use crate::query::{QueryStream, ReadAsync, SafeValue, Source};
-use crate::{
-    AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, SingleId, StorageError, ZoomLevel,
-};
+use crate::{AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, StorageError, ZoomLevel};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
-use core::iter::{self, FusedIterator};
+use core::iter;
 use core::{fmt, marker::PhantomData, ops::Range};
 use futures_util::Stream;
 use futures_util::future::try_join_all;
@@ -174,59 +172,6 @@ impl<V: DiskValue> SpatialIdMap<V> {
         )
         .await?;
         Ok(SpatialIdIter::new(found.into_iter()))
-    }
-
-    /// マップ内のエントリを時間方向に再結合し、値ごとに `(RangeId, V)` を返す。
-    ///
-    /// `allowed_intervals` の扱いは [`mem::SpatialIdMap::reconstructed_time_ranges`](crate::collection::mem::SpatialIdMap::reconstructed_time_ranges) と同じ。
-    pub async fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl ExactSizeIterator<Item = (RangeId, V)> + FusedIterator + use<V>, Error> {
-        let mut rows = Vec::new();
-        self.visit_leaves(
-            |_| true,
-            |id, value| {
-                rows.push((id, value));
-                Ok(())
-            },
-        )
-        .await?;
-        let has_temporal_split = rows.iter().any(|(id, _)| {
-            id.finer_dimensions_than(&FlexId::ROOTS[id.root_index()])
-                .contains(Dimension::T)
-        });
-        let ranges: Vec<_> =
-            time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
-                .map(|(range, value)| Ok((range, self.codec.decode(&value)?)))
-                .collect::<Result<_, StorageError>>()?;
-        Ok(ranges.into_iter())
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) の結果を、マップ全体の最大ズームレベルに揃えた `(SingleId, V)` に展開して返す。
-    pub async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl FusedIterator<Item = (SingleId, V)> + use<V>, Error> {
-        let ranges: Vec<_> = self
-            .reconstructed_time_ranges(allowed_intervals)
-            .await?
-            .collect();
-        let max_z = ranges.iter().map(|(range, _)| range.z()).max();
-        Ok(ranges
-            .into_iter()
-            .flat_map(move |(range, value)| {
-                let max_z = max_z.expect("要素があれば最大ズームレベルがある");
-                let range = if range.z() == max_z {
-                    range
-                } else {
-                    range
-                        .spatial_children_at_zoom(max_z)
-                        .expect("全体の最大ズームレベルは各RangeIdのズーム以上")
-                };
-                range.single_ids().map(move |id| (id, value.clone()))
-            })
-            .fuse())
     }
 
     /// マップが保持している空間IDのうち、最大の空間ズームレベルを返す。空なら [`None`]。

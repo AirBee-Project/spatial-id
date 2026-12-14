@@ -78,7 +78,7 @@ Rust では `SpatialId` トレイトおよび標準トレイト、TypeScript で
 | 時間間隔と範囲（または単一値）で時間を設定する | `time_with(interval, t)` | `timeWith(i, t)` |
 | 占有区間を保ったまま時間間隔を付け替える | `time_relabel(interval)` | — |
 | F / X / Y の範囲を書き換える | `set_f(v)`, `set_x(v)`, `set_y(v)` | — |
-| 指定ズームレベルへ展開した子範囲を返す | `spatial_children_at_zoom(target_z)` | — |
+| 指定ズームレベルへ展開した子範囲を返す | `spatial_children_at_zoom(target_z)` | `spatialChildrenAtZoom(targetZ)` |
 | ランダムな `RangeId` を生成する（`rand` feature） | `random()`, `random_at(z)`, `random_within(z_range)`, `random*_using(...)` | — |
 
 ---

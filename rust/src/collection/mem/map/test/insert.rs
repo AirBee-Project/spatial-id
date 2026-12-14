@@ -62,16 +62,19 @@ mod tests {
         );
     }
 
-    /// RangeId の挿入結果が flat_single_ids() で [`SingleId`] に展開されることを検証する。
+    /// RangeId の挿入結果が single_ids_at_zoom() で [`SingleId`] に展開されることを検証する。
     #[test]
-    fn insert_range_is_reflected_in_flat_single_ids() {
+    fn insert_range_is_reflected_in_single_ids_at_zoom() {
         let range = RangeId::new(3, [0, 1], [1, 1], [2, 2]).unwrap();
         let table = build_table(&[TableEntry::Range(range, 30)]);
 
         let actual: Vec<_> = table
-            .flat_single_ids(None)
-            .map(|(single_id, value)| (single_id, *value))
-            .collect();
+            .iter()
+            .time_interval(crate::AllowedIntervals::calendar())
+            .single_ids_at_zoom(3)
+            .map(|item| item.map(|(single_id, value)| (single_id, *value)))
+            .collect::<Result<_, _>>()
+            .unwrap();
         let expected: Vec<_> = range
             .single_ids()
             .map(|single_id| (single_id, 30))

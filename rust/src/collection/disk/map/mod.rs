@@ -12,15 +12,10 @@ use crate::collection::format::{
     DiskValue, EncodedValue, Leaves, MetaPage, Node, NodePage, Page, PageId, ValueCodec, ValueType,
     VariantsPage,
 };
-use crate::collection::{
-    SpatialIdIter, SpatialIdStream, mem, time_interval::Coalescer, time_reconstruct,
-};
-use crate::id::{dimension::Dimension, flex_id::ops::OverlapTargets};
-use crate::{
-    AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, SingleId, StorageError, ZoomLevel,
-};
+use crate::collection::{SpatialIdIter, SpatialIdStream, mem, time_interval::Coalescer};
+use crate::id::flex_id::ops::OverlapTargets;
+use crate::{AllowedIntervals, Error, FlexId, IntoSpatialIds, RangeId, StorageError, ZoomLevel};
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::iter::FusedIterator;
 use core::task::{Context, Poll, Waker};
 use core::{future, marker::PhantomData, pin::pin};
 use futures_util::{Stream, StreamExt, stream};
@@ -258,53 +253,6 @@ impl<V: DiskValue> SpatialIdMap<V> {
     /// ファイルを閉じる。コミットしていない変更は捨てる。
     pub async fn close(self) -> Result<(), Error> {
         Ok(self.file.close().await?)
-    }
-
-    pub async fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl ExactSizeIterator<Item = (RangeId, V)> + FusedIterator + use<V>, Error> {
-        let mut rows = Vec::new();
-        self.visit_leaves(
-            |_| true,
-            |id, value| {
-                rows.push((id, value));
-                Ok(())
-            },
-        )
-        .await?;
-        let has_temporal_split = rows.iter().any(|(id, _)| {
-            id.finer_dimensions_than(&FlexId::ROOTS[id.root_index()])
-                .contains(Dimension::T)
-        });
-        let ranges: Vec<_> =
-            time_reconstruct::reconstruct(rows.into_iter(), has_temporal_split, allowed_intervals)
-                .map(|(range, value)| Ok((range, self.codec.decode(&value)?)))
-                .collect::<Result<_, StorageError>>()?;
-        Ok(ranges.into_iter())
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、マップ全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub async fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<&AllowedIntervals>,
-    ) -> Result<impl Iterator<Item = (SingleId, V)> + use<V>, Error> {
-        let ranges: Vec<_> = self
-            .reconstructed_time_ranges(allowed_intervals)
-            .await?
-            .collect();
-        let max_z = ranges.iter().map(|(range, _)| range.z()).max();
-        Ok(ranges.into_iter().flat_map(move |(range, value)| {
-            let max_z = max_z.expect("要素があれば最大ズームレベルがある");
-            let range = if range.z() == max_z {
-                range
-            } else {
-                range
-                    .spatial_children_at_zoom(max_z)
-                    .expect("全体の最大ズームレベルは各RangeIdのズーム以上")
-            };
-            range.single_ids().map(move |id| (id, value.clone()))
-        }))
     }
 
     /// 領域 `this` の `node` のうち `target` と重なる領域と値を、`target` との共通部分に切り取って `found` に足す。

@@ -1,6 +1,6 @@
-# コレクション（`SpatialIdMap` / `SpatialIdSet` / `SpatialIdIter`）言語別メソッド対応表
+# コレクション（`SpatialIdMap` / `SpatialIdSet` / `SpatialIdIter` / `SpatialIdStream`）言語別メソッド対応表
 
-`SpatialIdMap`・`SpatialIdSet`・`SpatialIdIter` の公開メソッドの言語・バックエンド別対応表。新しい言語やバックエンドを追加したときは列を追加する。
+`SpatialIdMap`・`SpatialIdSet`・`SpatialIdIter`・`SpatialIdStream` の公開メソッドの言語・バックエンド別対応表。新しい言語やバックエンドを追加したときは列を追加する。
 
 `disk` と `http` の値の型は、Rust では `DiskValue` を実装した型（列挙型は `#[derive(DiskValue)]`）、TypeScript では `open` の `valueType` で決める。TypeScript の列挙型は、バリアントの名前の配列か値が文字列の enum で指定する。
 
@@ -25,9 +25,8 @@
 | 重なる部分を切り取って削除し返す | `remove(target)` | `remove(target)` | — | `remove(id)` | — |
 | 重なる要素を切り取らずに削除し返す | `remove_overlapping(target)` | — | — | `removeOverlapping(id)` | — |
 | 面で接する要素を取得する | `spatial_face_neighbors(target)` | — | — | `spatialFaceNeighbors(id)` | — |
-| 時間方向に同値の要素を結合して読み出す | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructed_time_ranges(allowed)` | `reconstructedTimeRanges(allowed)` | `reconstructedTimeRanges(allowed)` |
-| 全要素を `SingleId` に展開して読み出す | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flat_single_ids(allowed)` | `flatSingleIds(allowed)` | `flatSingleIds(allowed)` |
-| 全要素を走査する | `iter()`, `IntoIterator` | `iter()`, `IntoIterator` | — | `iter()`, `[Symbol.iterator]()` | — |
+| 時間方向に同値の要素を結合して読み出す | `iter().time_interval(allowed)` | `iter().time_interval(allowed)` | `iter().time_interval(allowed)` | `iter().timeInterval(allowed)` | `iter().timeInterval(allowed)` |
+| 全要素を走査する | `iter()`, `IntoIterator` | `iter()`（`Stream`） | `iter()`（`Stream`） | `iter()`, `[Symbol.iterator]()` | `iter()`, `[Symbol.asyncIterator]()` |
 | 要素数を返す | `count()` | `count()` | `count()` | `count()` | `count()` |
 | 空かどうかを判定する | `is_empty()` | `is_empty()` | `is_empty()` | `isEmpty()` | `isEmpty()` |
 | 格納されている最大ズームレベルを返す | `max_zoomlevel()` | `max_zoomlevel()` | `max_zoomlevel()` | — | — |
@@ -54,8 +53,7 @@
 | 重なる部分を切り取って削除し返す | `remove(target)` | `remove(id)` |
 | 重なる要素を切り取らずに削除し返す | `remove_overlapping(target)` | `removeOverlapping(id)` |
 | 面で接する要素を取得する | `spatial_face_neighbors(target)` | `spatialFaceNeighbors(id)` |
-| 時間方向に連続する要素を結合して読み出す | `reconstructed_time_ranges(allowed)` | `reconstructedTimeRanges(allowed)` |
-| 全要素を `SingleId` に展開して読み出す | `flat_single_ids(allowed)` | `flatSingleIds(allowed)` |
+| 時間方向に連続する要素を結合して読み出す | `iter().time_interval(allowed)` | `iter().timeInterval(allowed)` |
 | 和集合を作る | `\|` (`BitOr`) | `union(other)` |
 | 積集合を作る | `&` (`BitAnd`) | `intersection(other)` |
 | 差集合を作る | `-` (`Sub`) | `difference(other)` |
@@ -74,5 +72,23 @@
 | 働き | Rust | TypeScript |
 |---|---|---|
 | `RangeId`（既定）として走査する | `Iterator` | `[Symbol.iterator]()` |
-| 内部の `FlexId` のまま走査する | `flex_ids()` | `flexIds()` |
+| 内部の `FlexId` のまま走査する（結合した列では使えない） | `flex_ids()` | `flexIds()` |
 | `SingleId` に展開して走査する | `single_ids()` | `singleIds()` |
+| ズームレベルをそろえて `SingleId` に展開して走査する | `single_ids_at_zoom(z)` | `singleIdsAtZoom(z)` |
+| 時間方向に結合した列に切り替える（`iter()` が返したものだけ） | `time_interval(allowed)` | `timeInterval(allowed)` |
+
+`time_interval` で結合した列も `SpatialIdIter` で、`flex_ids()` と `time_interval` 以外は同じように使える。
+
+---
+
+## 4. `SpatialIdStream`
+
+`disk` と `http` の `iter()` が返す、`SpatialIdIter` の非同期版。TypeScript では `http` の `iter()` が返す `SpatialIdAsyncIter`。メソッドは `SpatialIdIter` と同じで、それぞれ非同期の列を返す。
+
+| 働き | Rust | TypeScript |
+|---|---|---|
+| `RangeId`（既定）として走査する | `Stream` | `[Symbol.asyncIterator]()` |
+| 内部の `FlexId` のまま走査する（結合した列では使えない） | `flex_ids()` | `flexIds()` |
+| `SingleId` に展開して走査する | `single_ids()` | `singleIds()` |
+| ズームレベルをそろえて `SingleId` に展開して走査する | `single_ids_at_zoom(z)` | `singleIdsAtZoom(z)` |
+| 時間方向に結合した列に切り替える（`iter()` が返したものだけ） | `time_interval(allowed)` | `timeInterval(allowed)` |

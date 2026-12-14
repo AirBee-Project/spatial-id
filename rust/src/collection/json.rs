@@ -248,7 +248,7 @@ struct PlainDataEntry {
 ///
 /// 値は出現順で重複排除して `value` に列挙し、各空間IDは `ref` でその添字を参照する。
 ///
-/// `iter` は時間方向に結合済みのもの（`range_ids`）を渡す。木は時間を2の冪乗の秒数を持つ `TimeSegment` で持つため、
+/// `iter` は時間方向に結合済みのもの（`time_interval` の結果）を渡す。木は時間を2の冪乗の秒数を持つ `TimeSegment` で持つため、
 /// 結合しないと `i: 1800` のような単位が断片化した `i: 1` の羅列になってしまう。
 pub(crate) fn serialize_with_values<'a, V, S>(
     iter: impl Iterator<Item = (RangeId, &'a V)>,
@@ -420,7 +420,12 @@ mod tests {
 
         // 内容は完全に往復する（`{i}` のラベルが変わっても秒区間は同じ）。
         let restored: SpatialIdMap<i32> = serde_json::from_str(&json).unwrap();
-        let ids: Vec<_> = restored.flat_single_ids(None).collect();
+        let half_hour = crate::AllowedIntervals::new([crate::Interval::new(1800).unwrap()]);
+        let ids: Vec<_> = restored
+            .iter()
+            .time_interval(&half_hour)
+            .single_ids()
+            .collect();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].0, original);
         assert_eq!(*ids[0].1, 7);

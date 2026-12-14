@@ -20,7 +20,11 @@ fn get_shift_x_wrapped_coarsen_matches_whole() {
         .get(..)
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
-    let expected_values: Vec<u32> = expected.flat_single_ids(None).map(|(_, v)| *v).collect();
+    let expected_values: Vec<u32> = expected
+        .iter()
+        .single_ids_at_zoom(expected.max_zoomlevel().unwrap())
+        .map(|item| *item.unwrap().1)
+        .collect();
 
     // shift のズーム(2)より粗い z=1 の x 全域をターゲットにする。
     let target = crate::RangeId::new(1, [-2, 1], [0, 1], [0, 1]).unwrap();
@@ -52,7 +56,11 @@ fn get_chained_shift_x_wrapped_intermediate_bounds_matches_whole() {
         .get(..)
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
-    let expected_values: Vec<u32> = expected.flat_single_ids(None).map(|(_, v)| *v).collect();
+    let expected_values: Vec<u32> = expected
+        .iter()
+        .single_ids_at_zoom(expected.max_zoomlevel().unwrap())
+        .map(|item| *item.unwrap().1)
+        .collect();
 
     // ターゲットは shift と同じズーム(2)の x 全域。中間 bounds が折り返し表現になる。
     let target = crate::RangeId::new(2, 0, [0, 3], 0).unwrap();
@@ -229,7 +237,11 @@ fn get_zoom_out_wrapped_target_matches_whole() {
         .get(..)
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
-    let expected_vals: Vec<u32> = expected.flat_single_ids(None).map(|(_, v)| *v).collect();
+    let expected_vals: Vec<u32> = expected
+        .iter()
+        .single_ids_at_zoom(expected.max_zoomlevel().unwrap())
+        .map(|item| *item.unwrap().1)
+        .collect();
 
     let mut target = crate::RangeId::new(3, 0, 0, 0).unwrap();
     target.set_x([3, 2]).unwrap();
