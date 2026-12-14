@@ -179,4 +179,32 @@ where
         }
         out.push(bounds);
     }
+
+    fn to_plan_node(&self, input: crate::query::PlanNode) -> Option<crate::query::PlanNode> {
+        let z = self.target_z.get();
+        let input = alloc::boxed::Box::new(input);
+        Some(match self.axis {
+            ExtrudeAxis::F(start, end) => crate::query::PlanNode::ExtrudeF {
+                z,
+                start,
+                end,
+                policy: P::KIND,
+                input,
+            },
+            ExtrudeAxis::X(start, end) => crate::query::PlanNode::ExtrudeX {
+                z,
+                start,
+                end,
+                policy: P::KIND,
+                input,
+            },
+            ExtrudeAxis::Y(start, end) => crate::query::PlanNode::ExtrudeY {
+                z,
+                start,
+                end,
+                policy: P::KIND,
+                input,
+            },
+        })
+    }
 }

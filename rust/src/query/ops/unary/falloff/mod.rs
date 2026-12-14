@@ -290,4 +290,35 @@ where
         self.axis.check_radius(self.z, self.radius)?;
         Attenuator::<V>::new(self.radius, self.pattern).map(drop)
     }
+
+    fn to_plan_node(&self, input: crate::query::PlanNode) -> Option<crate::query::PlanNode> {
+        let z = self.z.get();
+        let input = alloc::boxed::Box::new(input);
+        Some(match self.axis {
+            FalloffAxis::F => crate::query::PlanNode::FalloffF {
+                z,
+                radius: self.radius,
+                direction: self.direction,
+                pattern: self.pattern,
+                policy: P::KIND,
+                input,
+            },
+            FalloffAxis::X => crate::query::PlanNode::FalloffX {
+                z,
+                radius: self.radius,
+                direction: self.direction,
+                pattern: self.pattern,
+                policy: P::KIND,
+                input,
+            },
+            FalloffAxis::Y => crate::query::PlanNode::FalloffY {
+                z,
+                radius: self.radius,
+                direction: self.direction,
+                pattern: self.pattern,
+                policy: P::KIND,
+                input,
+            },
+        })
+    }
 }

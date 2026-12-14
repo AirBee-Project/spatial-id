@@ -1,8 +1,10 @@
 use super::Remap;
-use crate::query::{Query, ReadMode, SafeValue};
+use crate::collection::DiskValue;
+use crate::query::{Query, QueryValue, ReadAsync, ReadSync, SafeValue, Template};
+use alloc::vec::Vec;
 use core::hash::Hash;
 
-impl<V: SafeValue + Eq + Hash + 'static, M: ReadMode> Query<V, M> {
+impl<V: SafeValue + Eq + Hash + 'static> Query<V, ReadSync> {
     /// 対応表 `table` に従って値を変換する。`table` にない値は `default` に変換する。
     ///
     /// 変換後の型 `W` は元の型 `V` と異なっていてもよい。
@@ -32,7 +34,48 @@ impl<V: SafeValue + Eq + Hash + 'static, M: ReadMode> Query<V, M> {
         self,
         table: impl IntoIterator<Item = (V, W)>,
         default: W,
-    ) -> Query<W, M> {
+    ) -> Query<W, ReadSync> {
         self.wrap_unary(Remap::new(table.into_iter().collect(), default))
+    }
+}
+
+impl<V: SafeValue + Eq + Hash + 'static> Query<V, ReadAsync> {
+    /// 対応表 `table` に従って値を変換する。`table` にない値は `default` に変換する。
+    ///
+    /// 仕様は [`Query::<V, ReadSync>::remap_or`] と同じ。
+    pub fn remap_or<W: SafeValue + 'static>(
+        self,
+        table: impl IntoIterator<Item = (V, W)>,
+        default: W,
+    ) -> Query<W, ReadAsync> {
+        self.wrap_unary(Remap::new(table.into_iter().collect(), default))
+    }
+}
+
+impl<V: DiskValue + SafeValue + Eq + Hash + 'static> Query<V, Template> {
+    /// 対応表 `table` に従って値を変換する。`table` にない値は `default` に変換する。
+    ///
+    /// [`Template`] のクエリでは対応表と出力型を記録し、そのまま JSON 化できる。
+    pub fn remap_or<W: DiskValue + SafeValue + 'static>(
+        self,
+        table: impl IntoIterator<Item = (V, W)>,
+        default: W,
+    ) -> Query<W, Template> {
+        let entries: Vec<(V, W)> = table.into_iter().collect();
+        let plan_table = entries
+            .iter()
+            .map(|(k, v)| Ok((QueryValue::from_disk(k)?, QueryValue::from_disk(v)?)))
+            .collect::<Result<Vec<_>, crate::Error>>();
+        let plan_default = QueryValue::from_disk(&default);
+        match (plan_table, plan_default) {
+            (Ok(table), Ok(default_val)) => self.wrap_unary(Remap::with_plan(
+                entries.into_iter().collect(),
+                default,
+                W::value_type(),
+                table,
+                default_val,
+            )),
+            (Err(e), _) | (_, Err(e)) => Query::error(e),
+        }
     }
 }

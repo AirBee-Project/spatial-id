@@ -1,5 +1,5 @@
 use crate::query::query_iter::{BoxFuture, QueryIter};
-use crate::query::{QueryNode, ReadMode, ReadSync, SafeValue};
+use crate::query::{BoundMode, QueryNode, ReadSync, SafeValue};
 use crate::{Error, FlexId, RangeId, SingleId, SpatialIdSet};
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -29,7 +29,7 @@ use futures_util::{FutureExt, Stream};
 ///
 /// 返す要素は互いに素である。全体を評価したときと [`Query::get_overlapping`](crate::query::Query::get_overlapping) の結果は FlexId の Z-order 列になるが、
 /// [`Query::get`](crate::query::Query::get) で `targets` に切り取った結果は、`targets` の形によって順序が前後することがある。
-pub struct QueryOutput<'a, V: SafeValue + 'static, M: ReadMode = ReadSync> {
+pub struct QueryOutput<'a, V: SafeValue + 'static, M: BoundMode = ReadSync> {
     query: &'a QueryNode<V>,
     targets: Vec<RangeId>,
     filter: Filter,
@@ -57,7 +57,7 @@ enum State<'a, V> {
     Done,
 }
 
-impl<'a, V: SafeValue + 'static, M: ReadMode> QueryOutput<'a, V, M> {
+impl<'a, V: SafeValue + 'static, M: BoundMode> QueryOutput<'a, V, M> {
     pub(super) fn new(query: &'a QueryNode<V>, targets: Vec<RangeId>, clip: bool) -> Self {
         let filter = if targets == [RangeId::WHOLE] {
             Filter::Whole
@@ -131,9 +131,9 @@ impl<V: SafeValue + 'static> Iterator for QueryOutput<'_, V> {
 }
 
 // 中身を pin したまま参照することはないので、`V` によらず動かしてよい
-impl<V: SafeValue + 'static, M: ReadMode> Unpin for QueryOutput<'_, V, M> {}
+impl<V: SafeValue + 'static, M: BoundMode> Unpin for QueryOutput<'_, V, M> {}
 
-impl<V: SafeValue + 'static, M: ReadMode> Stream for QueryOutput<'_, V, M> {
+impl<V: SafeValue + 'static, M: BoundMode> Stream for QueryOutput<'_, V, M> {
     type Item = Result<(RangeId, V), Error>;
 
     /// [`Iterator::next`] と同じ要素を返す。最初の要素を読むときに、全ての入力源から評価に要る範囲を非同期に読み、
@@ -160,7 +160,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Stream for QueryOutput<'_, V, M> {
     }
 }
 
-impl<'a, V: SafeValue + 'static, M: ReadMode> QueryOutput<'a, V, M> {
+impl<'a, V: SafeValue + 'static, M: BoundMode> QueryOutput<'a, V, M> {
     /// 評価を始めた結果 `stream` を受け取る。失敗したら、以降は何も返さないようにしてそのエラーを返す。
     fn begin(&mut self, stream: Result<QueryIter<'a, V>, Error>) -> Result<(), Error> {
         self.state = match stream {

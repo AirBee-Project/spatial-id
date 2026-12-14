@@ -1,6 +1,6 @@
-//! spatial-id の [`QueryPlan`] を JS から評価する薄いブリッジ。
+//! spatial-id の [`Query`](Inner) を JS から評価する薄いブリッジ。
 //!
-//! 演算木の解析・型モードの切り替え・実行はすべて `spatial_id::query::QueryPlan` に委譲する。
+//! 演算木の解析・型モードの切り替え・実行はすべて `spatial_id::query` 側に委譲する。
 
 use crate::codec::{decode_all, encode_entries};
 use crate::http::{HttpSpatialIdMap, RemoteMap};
@@ -12,7 +12,7 @@ use futures_util::future::{AbortHandle, Abortable, Aborted};
 use js_sys::{Array, TypeError};
 use spatial_id::collection::mem::{SpatialIdMap as InnerMap, SpatialIdSet as InnerSet};
 use spatial_id::query::{
-    Query as Inner, QueryError, QueryOutput, QueryPlan, ReadAsync, ReadMode, ReadSync, Source,
+    BoundMode, Query as Inner, QueryError, QueryOutput, ReadAsync, ReadSync, Source, Template,
 };
 use spatial_id::{FlexId, RangeId};
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ impl Drop for Abort {
 
 #[wasm_bindgen]
 pub struct Query {
-    plan: QueryPlan,
+    plan: Inner<Value, Template>,
     sources: HashMap<String, SourceEntry>,
     failure: Failure,
 }
@@ -84,7 +84,7 @@ impl Query {
             })
     }
 
-    fn output<'a, M: ReadMode>(
+    fn output<'a, M: BoundMode>(
         query: &'a Inner<Value, M>,
         targets: Vec<RangeId>,
         overlapping: bool,
@@ -109,15 +109,19 @@ impl Query {
         Ok((id, value))
     }
 
+    fn map_error(e: spatial_id::Error) -> JsValue {
+        match e {
+            spatial_id::Error::Query(QueryError::TypeMismatch(msg)) => TypeError::new(msg).into(),
+            other => JsError::new(&other.to_string()).into(),
+        }
+    }
+
     /// 評価中に覚えた JS 側の失敗や型エラーを適切な JS の例外へ直す。
     fn finish<T>(&self, result: Result<T, spatial_id::Error>) -> Result<T, JsValue> {
         if let Some(error) = self.failure.take() {
             return Err(error);
         }
-        result.map_err(|e| match e {
-            spatial_id::Error::Query(QueryError::TypeMismatch(msg)) => TypeError::new(msg).into(),
-            other => JsError::new(&other.to_string()).into(),
-        })
+        result.map_err(Self::map_error)
     }
 }
 
@@ -125,12 +129,38 @@ impl Query {
 impl Query {
     #[wasm_bindgen(constructor)]
     pub fn new(plan_json: &str) -> Result<Query, JsValue> {
-        let plan = QueryPlan::from_json(plan_json).map_err(|e| JsError::new(&e.to_string()))?;
+        let plan = Inner::<Value, Template>::__from_raw_json(plan_json)
+            .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(Self {
             plan,
             sources: HashMap::new(),
             failure: Failure::default(),
         })
+    }
+
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(raw_plan_json: &str) -> Result<String, JsValue> {
+        Inner::<Value, Template>::__from_raw_json(raw_plan_json)
+            .and_then(|q| q.to_json())
+            .map_err(Self::map_error)
+    }
+
+    #[wasm_bindgen(js_name = fromJson)]
+    pub fn from_json(json: &str) -> Result<String, JsValue> {
+        Inner::<Value, Template>::__from_json(json)
+            .and_then(|q| q.__to_raw_json())
+            .map_err(Self::map_error)
+    }
+
+    /// 生の plan JSON から必要な入力名を返す。
+    #[wasm_bindgen(js_name = inputsOf)]
+    pub fn inputs_of(plan_json: &str) -> Result<Vec<String>, JsValue> {
+        let plan = Inner::<Value, Template>::__from_raw_json(plan_json).map_err(Self::map_error)?;
+        Ok(plan
+            .inputs()
+            .map_err(Self::map_error)?
+            .into_keys()
+            .collect())
     }
 
     #[wasm_bindgen(js_name = bindMap)]

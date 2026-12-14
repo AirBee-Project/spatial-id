@@ -319,4 +319,62 @@ describe("Query の型", () => {
     // @ts-expect-error オブジェクト型は SpatialIdMap の値にできない
     () => new SpatialIdMap<{ a: number }>();
   });
+
+  it("Template の Query は評価できない", () => {
+    const unbound = Query.input("a", "uint32");
+    // @ts-expect-error 未バインドのまま評価はできない
+    () => unbound.get();
+    // @ts-expect-error 未バインドのまま評価はできない
+    () => unbound.toMap();
+  });
+});
+
+describe("Query の JSON 変換", () => {
+  it("Query.input で組み立てたクエリを JSON 化し、fromJson で復元して評価できる", () => {
+    const recipe = Query.input("labels", "string")
+      .remapOr([["high", 10]], 0, "uint32")
+      .falloffX(20, 2, "max")
+      .merge(Query.input("bonus", "uint32"), "sum");
+
+    const json = recipe.toJson();
+    const parsed = JSON.parse(json) as { version: number; query: unknown };
+    expect(parsed.version).toBe(1);
+
+    const labels = new SpatialIdMap<string>([[at(100), "high"]]);
+    const bonus = mapOf([[101, 5]]);
+    const out = Query.fromJson<number>(json, { labels, bonus }).get();
+    expect(row(out).get(100)).toBe(10);
+    expect(row(out).get(101)).toBe(10);
+  });
+
+  it("uint8 の飽和加算が JSON 復元後も再現される", () => {
+    const json = Query.input("a", "uint8")
+      .merge(Query.input("b", "uint8"), "sum")
+      .toJson();
+    const out = Query.fromJson<number>(json, {
+      a: mapOf([[100, 200]]),
+      b: mapOf([[100, 100]]),
+    }).get();
+    expect(row(out).get(100)).toBe(255);
+  });
+
+  it("名前と型を付けた Query.from は評価と toJson の両方できる", () => {
+    const map = mapOf([[100, 7]]);
+    const named = Query.from(map, "src", "uint32").shiftX(20, 1);
+    const json = named.toJson();
+    expect(row(named.get())).toEqual(
+      row(Query.fromJson<number>(json, { src: map }).get()),
+    );
+    expect(() => map.query().shiftX(20, 1).toJson()).toThrow();
+  });
+
+  it("未バインド・余剰入力・未知バージョンは例外を投げる", () => {
+    const json = Query.input("a", "uint32").toJson();
+    const map = mapOf([[100, 1]]);
+    expect(() => Query.fromJson(json, {})).toThrow();
+    expect(() => Query.fromJson(json, { a: map, extra: map })).toThrow();
+    expect(() =>
+      Query.fromJson(json.replace('"version":1', '"version":99'), { a: map }),
+    ).toThrow();
+  });
 });

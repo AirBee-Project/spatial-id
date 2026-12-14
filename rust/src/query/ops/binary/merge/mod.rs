@@ -6,7 +6,8 @@ mod test;
 use crate::Error;
 use crate::query::SafeValue;
 use crate::query::ops::binary::run_binary;
-use crate::query::{merge_policy::MergePolicy, query_iter::QueryIter, traits::BinaryOperator};
+use crate::query::{PlanNode, QueryIter, merge_policy::MergePolicy, traits::BinaryOperator};
+use alloc::boxed::Box;
 
 /// [`MergePolicy`] で重ね合わせる二項演算子。
 pub struct Merge<V, P> {
@@ -43,5 +44,13 @@ where
             Some(core::convert::identity),
             Some(P::resolve),
         )
+    }
+
+    fn to_plan_node(&self, lhs: PlanNode, rhs: PlanNode) -> Option<PlanNode> {
+        Some(PlanNode::Merge {
+            policy: P::KIND,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        })
     }
 }

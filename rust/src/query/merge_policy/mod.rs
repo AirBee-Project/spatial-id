@@ -19,21 +19,38 @@ pub use sum::Sum;
 
 // 外部から名前を参照できないので、MergePolicy と SaturatingAdd をこのクレートの型だけに限れる
 mod sealed {
+    use crate::query::plan::PolicyKind;
+
     pub trait Sealed {}
+
+    pub trait PolicySealed: Sealed {
+        const KIND: PolicyKind;
+    }
 }
 
-impl sealed::Sealed for Average {}
-impl sealed::Sealed for KeepExisting {}
-impl sealed::Sealed for Max {}
-impl sealed::Sealed for Min {}
-impl sealed::Sealed for Overwrite {}
-impl sealed::Sealed for SaturatingSub {}
-impl sealed::Sealed for Sum {}
+macro_rules! impl_policy_sealed {
+    ($($t:ident),* $(,)?) => {$(
+        impl sealed::Sealed for $t {}
+        impl sealed::PolicySealed for $t {
+            const KIND: crate::query::plan::PolicyKind = crate::query::plan::PolicyKind::$t;
+        }
+    )*};
+}
+
+impl_policy_sealed!(
+    Overwrite,
+    KeepExisting,
+    Sum,
+    Max,
+    Min,
+    Average,
+    SaturatingSub
+);
 
 /// 同一の空間に複数の値が集まったときに、それらを1つの値に集約する規則。
 ///
 /// 実装はこのモジュールの型に限り、外部の型には実装できない。
-pub trait MergePolicy<V>: sealed::Sealed + Send + Sync + 'static {
+pub trait MergePolicy<V>: sealed::PolicySealed + Send + Sync + 'static {
     /// この集約規則が可換（`resolve(a, b) == resolve(b, a)`）であるかどうか
     const IS_COMMUTATIVE: bool;
 

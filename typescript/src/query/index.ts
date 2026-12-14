@@ -28,6 +28,8 @@ export {
   Query,
   type ReadSync,
   type ReadAsync,
+  type Template,
+  type BoundMode,
   type ReadMode,
   type MergePolicy,
   type FalloffPattern,

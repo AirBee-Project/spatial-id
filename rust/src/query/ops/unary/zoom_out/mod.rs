@@ -126,6 +126,14 @@ where
             out.push(bounds);
         }
     }
+
+    fn to_plan_node(&self, input: crate::query::PlanNode) -> Option<crate::query::PlanNode> {
+        Some(crate::query::PlanNode::ZoomOutFxy {
+            z: self.target_z.get(),
+            policy: P::KIND,
+            input: alloc::boxed::Box::new(input),
+        })
+    }
 }
 
 /// 組を閉じ、親ごとに `resolve_many` で合成した結果を FlexId の Z-order 列で返す。

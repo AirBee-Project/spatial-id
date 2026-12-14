@@ -1,9 +1,9 @@
 #[cfg(feature = "rayon")]
 use alloc::vec::Vec;
 
-use crate::query::SafeValue;
-use crate::query::{query_iter::QueryIter, traits::UnaryOperator};
+use crate::query::{PlanNode, SafeValue, query_iter::QueryIter, traits::UnaryOperator};
 use crate::{Error, FlexId, RangeId, SpatialIdMap, ZoomLevel};
+use alloc::boxed::Box;
 
 /// FlexId単体に対する実装
 pub(crate) mod primitive;
@@ -14,8 +14,16 @@ pub(crate) mod query;
 #[cfg(test)]
 mod test;
 
+#[derive(Clone, Copy)]
+pub(crate) enum ShiftAxis {
+    F,
+    X,
+    Y,
+}
+
 /// 入力の各 FlexId を、ズームレベル `z` のインデックス値で F・X・Y 方向へそれぞれ `f`・`x`・`y` 個分だけ平行移動する単項演算。
 pub struct Shift {
+    axis: ShiftAxis,
     z: ZoomLevel,
     f: i32,
     x: i32,
@@ -23,10 +31,15 @@ pub struct Shift {
 }
 
 impl Shift {
-    /// ズーム `z` のインデックス値で F・X・Y 方向へ `f`・`x`・`y` 個分移す演算子を作る。
-    pub fn new<T: Into<u8>>(z: T, f: i32, x: i32, y: i32) -> Result<Self, Error> {
+    /// ズーム `z` のインデックス値で `axis` 方向へ `index` 個分移す演算子を作る。
+    pub(crate) fn new_axis<T: Into<u8>>(axis: ShiftAxis, z: T, index: i32) -> Result<Self, Error> {
         let z = ZoomLevel::new(z.into())?;
-        Ok(Self { z, f, x, y })
+        let (f, x, y) = match axis {
+            ShiftAxis::F => (index, 0, 0),
+            ShiftAxis::X => (0, index, 0),
+            ShiftAxis::Y => (0, 0, index),
+        };
+        Ok(Self { axis, z, f, x, y })
     }
 
     /// `id` を移した先を、互いに素な [`FlexId`] で返す。移せなければエラーを返す。
@@ -98,5 +111,27 @@ impl<V: SafeValue + 'static> UnaryOperator<V> for Shift {
     fn reverse_target(&self, bounds: RangeId, out: &mut alloc::vec::Vec<RangeId>) {
         let (f, x, y) = (-(self.f as i64), -(self.x as i64), -(self.y as i64));
         bounds.shift_range(self.z.get(), [f, f], [x, x], [y, y], out);
+    }
+
+    fn to_plan_node(&self, input: PlanNode) -> Option<PlanNode> {
+        let z = self.z.get();
+        let input = Box::new(input);
+        Some(match self.axis {
+            ShiftAxis::F => PlanNode::ShiftF {
+                z,
+                index: self.f,
+                input,
+            },
+            ShiftAxis::X => PlanNode::ShiftX {
+                z,
+                index: self.x,
+                input,
+            },
+            ShiftAxis::Y => PlanNode::ShiftY {
+                z,
+                index: self.y,
+                input,
+            },
+        })
     }
 }

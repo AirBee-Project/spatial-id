@@ -1,15 +1,14 @@
-use super::Shift;
-use crate::query::{Query, QueryNode};
-use crate::query::{ReadMode, SafeValue};
+use super::{Shift, ShiftAxis};
+use crate::query::{Query, QueryNode, ReadMode, SafeValue};
 
 impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
-    fn shift<Z: Into<u8>>(self, z: Z, f: i32, x: i32, y: i32) -> Self {
+    fn shift<Z: Into<u8>>(self, axis: ShiftAxis, z: Z, index: i32) -> Self {
         if matches!(self.0, QueryNode::Error(_)) {
             return self;
         }
-        match Shift::new(z, f, x, y) {
+        match Shift::new_axis(axis, z, index) {
             Ok(op) => self.wrap_unary(op),
-            Err(e) => Query::new(QueryNode::Error(e)),
+            Err(e) => Query::error(e),
         }
     }
 
@@ -20,7 +19,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// ![shift_f の入力と出力][query_shift_f]
     #[doc = doc_image!("query_shift_f", "rust/docs/images/query_shift_f.jpg")]
     pub fn shift_f<Z: Into<u8>>(self, z: Z, index: i32) -> Self {
-        self.shift(z, index, 0, 0)
+        self.shift(ShiftAxis::F, z, index)
     }
 
     /// X方向のShift演算を適用する
@@ -30,7 +29,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// ![shift_x の入力と出力][query_shift_x]
     #[doc = doc_image!("query_shift_x", "rust/docs/images/query_shift_x.jpg")]
     pub fn shift_x<Z: Into<u8>>(self, z: Z, index: i32) -> Self {
-        self.shift(z, 0, index, 0)
+        self.shift(ShiftAxis::X, z, index)
     }
 
     /// Y方向のShift演算を適用する
@@ -40,6 +39,6 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// ![shift_y の入力と出力][query_shift_y]
     #[doc = doc_image!("query_shift_y", "rust/docs/images/query_shift_y.jpg")]
     pub fn shift_y<Z: Into<u8>>(self, z: Z, index: i32) -> Self {
-        self.shift(z, 0, 0, index)
+        self.shift(ShiftAxis::Y, z, index)
     }
 }

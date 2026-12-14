@@ -11,8 +11,13 @@
 | 働き | Rust | TypeScript |
 |---|---|---|
 | 入力源から `Query` を作る | `source.query()`, `Query::from(source)` | `source.query()`, `Query.from(source)` |
+| 名前付き入力源から JSON 化できる `Query` を作る | `Query::named(name, source)`, `Query::named_async(name, source)` | `Query.from(source, name, valueType)` |
+| 名前と型だけの未バインド入力から `Query` を作る | `Query::input::<V>(name)` | `Query.input(name, valueType)` |
 | 同期で評価できる入力源だけを含む | `Query<V, ReadSync>` | `Query<V, ReadSync>` |
 | 非同期でしか評価できない入力源（HTTP など）を含む | `Query<V, ReadAsync>` | `Query<V, ReadAsync>` |
+| 未バインドの入力を含む（評価不可） | `Query<V, Template>` | `Query<V, Template>` |
+| `Query` を JSON 文字列へ書き出す | `to_json()` | `toJson()` |
+| JSON 文字列から入力源を結びつけて `Query` を復元する | `Query::<V, Template>::from_json(json)?.bind(name, source).build()` / `build_async()` | `Query.fromJson(json, sources)` |
 
 `source.query()` を使うには、Rust では `Source` トレイトを、TypeScript では `query` モジュールを import する。
 

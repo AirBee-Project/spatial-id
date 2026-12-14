@@ -1,5 +1,5 @@
 use crate::query::query_iter::{BoxFuture, QueryIter, QueryStream};
-use crate::query::{Query, QueryNode};
+use crate::query::{PlanNode, Query, QueryNode};
 use crate::{Error, RangeId};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -51,11 +51,18 @@ impl<S: SyncSource> sealed::SyncSourceSealed<S::Value> for Arc<S> {
 
 impl<S: SyncSource> SyncSource for Arc<S> {}
 
-/// [`Query`] を同期で評価できるかを表す型。[`ReadSync`] と [`ReadAsync`] だけが実装する。
+/// [`Query`] の評価の仕方を表す型。[`ReadSync`]・[`ReadAsync`]・[`Template`] だけが実装する。
 pub trait ReadMode: sealed::Sealed + Send + Sync + 'static {
-    /// この読み方と `M` の入力源を組み合わせた [`Query`] の読み方。どちらかが [`ReadAsync`] なら [`ReadAsync`]。
+    /// この読み方と [`ReadAsync`] を組み合わせた読み方。[`Template`] なら [`Template`]、それ以外は [`ReadAsync`]。
+    type JoinAsync: ReadMode;
+
+    /// この読み方と `M` の入力源を組み合わせた [`Query`] の読み方。
+    /// どちらかが [`Template`] なら [`Template`]、そうでなくどちらかが [`ReadAsync`] なら [`ReadAsync`]。
     type Join<M: ReadMode>: ReadMode;
 }
+
+/// 入力源が結びついており、評価できる [`ReadMode`]。[`ReadSync`] と [`ReadAsync`] だけが実装する。
+pub trait BoundMode: ReadMode {}
 
 /// 同期でも非同期でも評価できる。
 pub enum ReadSync {}
@@ -63,13 +70,26 @@ pub enum ReadSync {}
 /// 非同期でしか評価できない。
 pub enum ReadAsync {}
 
+/// 入力源がまだ結びついていない。評価するには [`Query::bind`](crate::query::Query::bind) や [`Query::bind_async`](crate::query::Query::bind_async) で入力を結びつける。
+pub enum Template {}
+
 impl ReadMode for ReadSync {
+    type JoinAsync = ReadAsync;
     type Join<M: ReadMode> = M;
 }
 
 impl ReadMode for ReadAsync {
-    type Join<M: ReadMode> = ReadAsync;
+    type JoinAsync = ReadAsync;
+    type Join<M: ReadMode> = M::JoinAsync;
 }
+
+impl ReadMode for Template {
+    type JoinAsync = Template;
+    type Join<M: ReadMode> = Template;
+}
+
+impl BoundMode for ReadSync {}
+impl BoundMode for ReadAsync {}
 
 pub(crate) mod sealed {
     use crate::query::query_iter::{QueryIter, QueryStream};
@@ -78,6 +98,7 @@ pub(crate) mod sealed {
     pub trait Sealed {}
     impl Sealed for super::ReadSync {}
     impl Sealed for super::ReadAsync {}
+    impl Sealed for super::Template {}
 
     pub trait SourceSealed<V> {
         /// `targets` のどれかと重なる要素を、それぞれ1回ずつ、[`QueryIter`] の制約を満たす順に非同期に返す。
@@ -137,6 +158,11 @@ pub(crate) trait BinaryOperator<V: SafeValue + 'static>: Send + Sync {
         lhs: QueryIter<'a, V>,
         rhs: QueryIter<'a, V>,
     ) -> Result<QueryIter<'a, V>, Error>;
+
+    /// JSON 書き出し用のノードへ変換する。シリアライズできない演算子は `None` を返す。
+    fn to_plan_node(&self, _lhs: PlanNode, _rhs: PlanNode) -> Option<PlanNode> {
+        None
+    }
 }
 
 /// 単項演算子の定義。`Out` を省くと入力と同じ型 `In` を出力する。
@@ -162,6 +188,11 @@ pub(crate) trait UnaryOperator<In: SafeValue + 'static, Out: SafeValue + 'static
         req.dedup();
         req
     }
+
+    /// JSON 書き出し用のノードへ変換する。シリアライズできない演算子は `None` を返す。
+    fn to_plan_node(&self, _input: PlanNode) -> Option<PlanNode> {
+        None
+    }
 }
 
 /// [`Query`] の木に置く、入力の値の型を消した単項演算ノード。
@@ -174,6 +205,8 @@ pub(crate) trait DynUnary<Out: SafeValue + 'static>: Send + Sync {
         &'a self,
         bounds: Vec<RangeId>,
     ) -> BoxFuture<'a, Result<QueryIter<'a, Out>, Error>>;
+
+    fn to_plan_node(&self) -> Option<PlanNode>;
 }
 
 /// [`UnaryOperator`] とその入力 [`QueryNode`] を [`DynUnary`] にする包み。
@@ -209,5 +242,10 @@ where
                 .await?;
             self.op.run(input)
         })
+    }
+
+    fn to_plan_node(&self) -> Option<PlanNode> {
+        let input = self.input.to_plan_node()?;
+        self.op.to_plan_node(input)
     }
 }

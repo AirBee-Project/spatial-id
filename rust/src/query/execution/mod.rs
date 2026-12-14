@@ -1,6 +1,6 @@
 use super::Query;
 use super::query_iter::{BoxFuture, QueryIter};
-use crate::query::{QueryNode, ReadMode, SafeValue};
+use crate::query::{BoundMode, QueryNode, ReadMode, SafeValue};
 use crate::{Error, IntoSpatialIds, RangeId};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -23,7 +23,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
 impl<V: SafeValue + 'static> QueryNode<V> {
     pub(crate) fn validate(&self) -> Result<(), Error> {
         match self {
-            QueryNode::Source(_) => Ok(()),
+            QueryNode::Source { .. } | QueryNode::Template(_) => Ok(()),
             QueryNode::Unary(node) => node.validate(),
             QueryNode::Binary(op, lhs, rhs) => {
                 lhs.validate()?;
@@ -36,7 +36,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
 }
 
 // Queryの評価
-impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
+impl<V: SafeValue + 'static, M: BoundMode> Query<V, M> {
     /// Query を評価し、`targets` の中にある部分を返す。
     ///
     /// 戻り値の [`QueryOutput`] は `Result<(RangeId, V), Error>` を返す列で、
@@ -269,7 +269,8 @@ impl<V: SafeValue + 'static> QueryNode<V> {
         }
 
         match self {
-            QueryNode::Source(s) => s.read(&bounds),
+            QueryNode::Source { source, .. } => source.read(&bounds),
+            QueryNode::Template(_) => unreachable!("Template の Query を同期で評価した"),
             QueryNode::Unary(node) => node.stream_within(bounds),
             QueryNode::Binary(op, lhs, rhs) => {
                 let lhs_bounds = bounds.clone();
@@ -299,8 +300,8 @@ impl<V: SafeValue + 'static> QueryNode<V> {
             }
 
             match self {
-                QueryNode::Source(s) => {
-                    let mut stream = s.read_async(&bounds);
+                QueryNode::Source { source, .. } => {
+                    let mut stream = source.read_async(&bounds);
                     let mut items = Vec::new();
                     while let Some(item) = stream.next().await {
                         // 失敗した位置で列を終える。同期の評価と同じく、エラーは読んだ要素のあとに返す
@@ -312,6 +313,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
                     }
                     Ok(QueryIter::new(items.into_iter()))
                 }
+                QueryNode::Template(_) => unreachable!("Template の Query を非同期で評価した"),
                 QueryNode::Unary(node) => node.stream_within_async(bounds).await,
                 QueryNode::Binary(op, lhs, rhs) => {
                     // 片方が失敗したら、もう片方は drop して読むのを止める

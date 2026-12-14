@@ -96,7 +96,13 @@ export interface RawQuery {
 }
 
 export interface WasmBackend {
-  readonly Query: new (planJson: string) => RawQuery;
+  readonly Query: (new (
+    planJson: string,
+  ) => RawQuery) & {
+    toJson(rawPlanJson: string): string;
+    fromJson(json: string): string;
+    inputsOf(planJson: string): string[];
+  };
   readonly SpatialIdMap: (new () => RawMap) & { fromSet(set: RawSet): RawMap };
   readonly SpatialIdSet: (new () => RawSet) & { fromMap(map: RawMap): RawSet };
   readonly HttpSpatialIdMap: {
