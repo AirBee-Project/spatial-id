@@ -45,7 +45,9 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// 戻り値の [`QueryOutput`] は `Result<(RangeId, V), Error>` を返す列で、
     /// 評価は最初の要素を読むときに始まり、読んだ分だけ進む。
     /// 木が保持する [`FlexId`](crate::FlexId) のまま受け取るには [`QueryOutput::flex_ids`]、
-    /// 各要素を [`SingleId`](crate::SingleId) へ展開するには [`QueryOutput::single_ids`] を使う。
+    /// 各要素を [`SingleId`](crate::SingleId) へ展開するには [`QueryOutput::single_ids`] と [`QueryOutput::single_ids_at_zoom`]、
+    /// 時間方向に隣り合う同じ値を結合するには [`QueryOutput::time_interval`] を使う。切り替えた列も、同期なら
+    /// [`Iterator`]、どの読み方でも [`Stream`](futures_util::Stream) として読める。
     /// まとめて受け取るには、受け取るコレクションへ [`Iterator::collect`] で集める。
     ///
     /// # 評価する範囲の指定
