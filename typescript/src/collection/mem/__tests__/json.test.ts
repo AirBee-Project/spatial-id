@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SpatialIdError } from "../../../spatial-id/error.js";
 import { RangeId } from "../../../spatial-id/rangeId.js";
 import { SingleId } from "../../../spatial-id/singleId.js";
+import { AllowedIntervals } from "../../../time/allowedIntervals.js";
 import { Interval } from "../../../time/interval.js";
 import { SpatialIdMap } from "../spatialIdMap.js";
 import { SpatialIdSet } from "../spatialIdSet.js";
@@ -14,7 +15,10 @@ const envelope = {
 
 /** 内部の分け方によらず比べられるよう、時間方向をつなげた ID の文字列にする。 */
 function contents(set: SpatialIdSet): string[] {
-  return set.reconstructedTimeRanges().map(String).sort();
+  return Array.from(
+    set.iter().timeInterval(AllowedIntervals.calendar()),
+    String,
+  ).sort();
 }
 
 /** 文字列を経由して往復させる。 */

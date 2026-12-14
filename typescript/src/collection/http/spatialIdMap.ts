@@ -1,16 +1,10 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
 import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
-import type { AllowedIntervals } from "../../time/allowedIntervals.js";
-import { SpatialIdIter } from "../iter.js";
+import { SpatialIdAsyncIter, SpatialIdIter } from "../iter.js";
 import type { SpatialIdValue } from "../mem/spatialIdMap.js";
 import {
-  decodeEntries,
-  decodeIds,
-  decodeSingleIds,
   encodeId,
-  encodeIntervals,
   type RawHttpMap,
   RawOwner,
   resolveUrl,
@@ -60,6 +54,7 @@ type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
  * disk 形式のファイルを HTTP の Range リクエストで読む、読み取り専用のマップ。
  *
  * {@link SpatialIdMap.open} で開く。読み出しのメソッドは、必要なページだけを取得して Promise で返す。
+ * {@link SpatialIdMap.iter} は、ページを読みながら要素を返す {@link SpatialIdAsyncIter} を返す。
  * 一度取得したページは解放するまで持ち、同じページを取得し直さない。
  *
  * ```ts
@@ -75,7 +70,7 @@ type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
  *   ETag を公開しなくても読めるが、置き換えたファイルを古いページと混ぜて読むことがある。
  */
 export class SpatialIdMap<V extends SpatialIdValue = number>
-  implements Disposable
+  implements AsyncIterable<[RangeId, V]>, Disposable
 {
   private owner: RawOwner<RawHttpMap>;
 
@@ -153,29 +148,25 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   }
 
   /**
-   * 時間方向に隣り合う同じ値の ID をつなげた {@link RangeId} を、値と組にして返す。ファイル全体を読む。
+   * ファイルの中身を、ページを読みながら返す。`for await` で回す。
+   * {@link SpatialIdAsyncIter.flexIds} で、内部で持つ {@link FlexId} のまま受け取れる。
+   * {@link SpatialIdAsyncIter.timeInterval} で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
    *
-   * `allowedIntervals` の扱いは {@link collection/mem!SpatialIdMap.reconstructedTimeRanges} と同じ。
+   * ```ts
+   * for await (const [id, value] of map.iter()) {}
+   * for await (const [id, value] of map.iter().timeInterval(AllowedIntervals.calendar())) {}
+   * ```
    */
-  public async reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<[RangeId, V][]> {
-    return decodeEntries(
-      await this.owner.raw.reconstructedTimeRanges(
-        encodeIntervals(allowedIntervals),
-      ),
-      decodeIds,
+  public iter(): SpatialIdAsyncIter<[FlexId, V], true> {
+    return new SpatialIdAsyncIter(
+      () => this.owner.raw.iter(),
+      (allowed) => this.owner.raw.timeInterval(allowed),
     );
   }
 
-  /** {@link SpatialIdMap.reconstructedTimeRanges} を、マップ全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public async flatSingleIds(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<[SingleId, V][]> {
-    return decodeEntries(
-      await this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-      decodeSingleIds,
-    );
+  /** ファイルの中身を、ページを読みながら {@link RangeId} と値の組で返す。 */
+  public [Symbol.asyncIterator](): AsyncGenerator<[RangeId, V]> {
+    return this.iter()[Symbol.asyncIterator]();
   }
 
   /** ファイルに記録された {@link FlexId} の数。ファイル全体を読む。 */

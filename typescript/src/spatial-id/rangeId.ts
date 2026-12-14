@@ -469,6 +469,37 @@ export class RangeId extends SpatialIdBase {
     return [this.t[0] * unit, (this.t[1] + 1) * unit];
   }
 
+  /**
+   * 空間をズームレベル `targetZ` の子の範囲に広げる。時間はそのまま残す。
+   *
+   * @throws {@link SpatialIdError} `ZoomLevelTransitionOutOfRange` `targetZ` が今のズームレベルより浅いとき
+   * @throws {@link SpatialIdError} `ZOutOfRange` `targetZ` が範囲外のとき
+   */
+  public spatialChildrenAtZoom(targetZ: number): RangeId {
+    const zoom = ZoomLevel.create(targetZ);
+    if (targetZ < this.z) {
+      throw new SpatialIdError({
+        kind: "ZoomLevelTransitionOutOfRange",
+        currentZ: this.z,
+        targetZ,
+      });
+    }
+    if (targetZ === this.z) {
+      return this;
+    }
+    const scale = 2 ** (targetZ - this.z);
+    const children = ([min, max]: readonly [number, number]) =>
+      [min * scale, max * scale + scale - 1] as const;
+    return new RangeId(
+      zoom,
+      children(this.f),
+      children(this.x),
+      children(this.y),
+      this.i,
+      this.t,
+    );
+  }
+
   private static intoRange(
     input: number | readonly [number, number],
   ): [number, number] {

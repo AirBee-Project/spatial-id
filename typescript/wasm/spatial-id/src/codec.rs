@@ -5,10 +5,10 @@
 //! - SingleId で返す ID: `[z, f, x, y, i, t]`
 //!
 //! コレクションと Query の取得結果は FlexId で返し、RangeId と SingleId への変換は TS 側で行う。
-//! 時間の再構成（`reconstructedTimeRanges`）は RangeId、`flatSingleIds` は SingleId で返す。
+//! 時間方向に結合した結果（`timeInterval`）は RangeId で返す。
 //!
 //! 複数の ID を返すときは、1つ分の数値列を連ねる。
-//! `AllowedIntervals` は候補の秒数の列で受け取り、省略すると `None` として扱う。
+//! `AllowedIntervals` は候補の秒数の列で受け取る。
 
 use crate::value::Value;
 use js_sys::{Array, Float64Array};
@@ -40,19 +40,13 @@ pub(crate) fn decode_all(ids: &[f64]) -> Result<Vec<RangeId>, JsError> {
     ids.chunks(10).map(decode).collect()
 }
 
-pub(crate) fn decode_intervals(
-    seconds: Option<Vec<f64>>,
-) -> Result<Option<AllowedIntervals>, JsError> {
+pub(crate) fn decode_intervals(seconds: Vec<f64>) -> Result<AllowedIntervals, JsError> {
     seconds
-        .map(|seconds| {
-            seconds
-                .into_iter()
-                .map(|s| Interval::new(s as u64))
-                .collect::<Result<Vec<_>, _>>()
-                .map(AllowedIntervals::new)
-                .map_err(to_js_error)
-        })
-        .transpose()
+        .into_iter()
+        .map(|s| Interval::new(s as u64))
+        .collect::<Result<Vec<_>, _>>()
+        .map(AllowedIntervals::new)
+        .map_err(to_js_error)
 }
 
 pub(crate) trait Encode {

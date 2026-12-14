@@ -35,10 +35,7 @@ export interface RawMap {
   getOverlapping(id: Float64Array): [Float64Array, unknown[]];
   removeOverlapping(id: Float64Array): [Float64Array, unknown[]];
   spatialFaceNeighbors(id: Float64Array): [Float64Array, unknown[]];
-  reconstructedTimeRanges(
-    allowedIntervals?: Float64Array,
-  ): [Float64Array, unknown[]];
-  flatSingleIds(allowedIntervals?: Float64Array): [Float64Array, unknown[]];
+  timeInterval(allowedIntervals: Float64Array): [Float64Array, unknown[]];
   count(): number;
   isEmpty(): boolean;
   clear(): void;
@@ -53,8 +50,7 @@ export interface RawSet {
   getOverlapping(id: Float64Array): Float64Array;
   removeOverlapping(id: Float64Array): Float64Array;
   spatialFaceNeighbors(id: Float64Array): Float64Array;
-  reconstructedTimeRanges(allowedIntervals?: Float64Array): Float64Array;
-  flatSingleIds(allowedIntervals?: Float64Array): Float64Array;
+  timeInterval(allowedIntervals: Float64Array): Float64Array;
   union(other: RawSet): RawSet;
   intersection(other: RawSet): RawSet;
   difference(other: RawSet): RawSet;
@@ -68,14 +64,15 @@ export interface RawHttpMap {
   free(): void;
   get(id: Float64Array): Promise<[Float64Array, unknown[]]>;
   getOverlapping(id: Float64Array): Promise<[Float64Array, unknown[]]>;
-  reconstructedTimeRanges(
-    allowedIntervals?: Float64Array,
-  ): Promise<[Float64Array, unknown[]]>;
-  flatSingleIds(
-    allowedIntervals?: Float64Array,
-  ): Promise<[Float64Array, unknown[]]>;
+  iter(): RawHttpIter;
+  timeInterval(allowedIntervals: Float64Array): RawHttpIter;
   count(): Promise<number>;
   isEmpty(): boolean;
+}
+
+export interface RawHttpIter {
+  free(): void;
+  next(): Promise<[Float64Array, unknown[]] | undefined>;
 }
 
 export interface RawQuery {

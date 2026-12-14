@@ -3,7 +3,7 @@
  *
  * - {@link SpatialIdMap}: 時空間 ID の場所ごとに値を持つマップ。時空間 ID の集合は、値の型 `"empty"` で開く
  *
- * 読み出しは必要なページだけを取得し、Promise で返す。
+ * 読み出しは必要なページだけを取得し、Promise で返す。`iter()` は、ページを読みながら要素を返す非同期イテレーターを返す。
  *
  * ```ts
  * const map = await SpatialIdMap.open("https://example.com/risk.sid", "uint32");

@@ -75,25 +75,11 @@ impl SpatialIdMap {
         ))
     }
 
-    #[wasm_bindgen(
-        js_name = reconstructedTimeRanges,
-        unchecked_return_type = "[Float64Array, unknown[]]"
-    )]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Array, JsError> {
+    #[wasm_bindgen(js_name = timeInterval, unchecked_return_type = "[Float64Array, unknown[]]")]
+    pub fn time_interval(&self, allowed_intervals: Vec<f64>) -> Result<Array, JsError> {
         let allowed_intervals = decode_intervals(allowed_intervals)?;
         Ok(encode_entries(
-            self.0.reconstructed_time_ranges(allowed_intervals.as_ref()),
-        ))
-    }
-
-    #[wasm_bindgen(js_name = flatSingleIds, unchecked_return_type = "[Float64Array, unknown[]]")]
-    pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Array, JsError> {
-        let allowed_intervals = decode_intervals(allowed_intervals)?;
-        Ok(encode_entries(
-            self.0.flat_single_ids(allowed_intervals.as_ref()),
+            self.0.iter().time_interval(&allowed_intervals),
         ))
     }
 

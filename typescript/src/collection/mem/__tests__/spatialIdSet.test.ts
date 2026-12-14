@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SpatialIdError } from "../../../spatial-id/error.js";
 import { FlexId } from "../../../spatial-id/flexId.js";
 import { RangeId } from "../../../spatial-id/rangeId.js";
 import { SingleId } from "../../../spatial-id/singleId.js";
@@ -252,32 +253,42 @@ describe("SpatialIdSet の時間方向の読み出し", () => {
     id.timeWith(Interval.HOUR, 1),
   ]);
 
-  it("reconstructedTimeRanges は時間方向につなげる", () => {
-    expect(set.reconstructedTimeRanges().map(String)).toEqual([
+  it("timeInterval は時間方向につなげ、渡した候補の単位で表す", () => {
+    const twoHours = AllowedIntervals.create([Interval.create(7200)]);
+    expect(Array.from(set.iter().timeInterval(twoHours), String)).toEqual([
       "12/0/3638/1614_7200/0",
     ]);
     expect(
-      set.reconstructedTimeRanges(AllowedIntervals.calendar()).map(String),
+      Array.from(set.iter().timeInterval(AllowedIntervals.calendar()), String),
     ).toEqual(["12/0/3638/1614_3600/0:1"]);
   });
 
-  it("flatSingleIds は SingleId に展開する", () => {
-    expect(set.flatSingleIds().map(String)).toEqual(["12/0/3638/1614_7200/0"]);
-    expect(set.flatSingleIds(AllowedIntervals.calendar()).map(String)).toEqual([
+  it("timeInterval の singleIds は単位ごとの SingleId に展開する", () => {
+    const ids = [
+      ...set.iter().timeInterval(AllowedIntervals.calendar()).singleIds(),
+    ];
+    expect(ids.map(String)).toEqual([
       "12/0/3638/1614_3600/0",
       "12/0/3638/1614_3600/1",
     ]);
-    expect(set.flatSingleIds()[0]).toBeInstanceOf(SingleId);
+    expect(ids[0]).toBeInstanceOf(SingleId);
   });
 
-  it("flatSingleIds は最大ズームレベルにそろえる", () => {
+  it("singleIdsAtZoom はズームレベルをそろえ、細かい要素では例外を投げる", () => {
     const mixed = new SpatialIdSet([
       SingleId.create(3, 0, 1, 1),
       SingleId.create(4, 0, 0, 0),
     ]);
-    const ids = mixed.flatSingleIds();
+    const calendar = AllowedIntervals.calendar();
+    const ids = [...mixed.iter().timeInterval(calendar).singleIdsAtZoom(4)];
     expect(ids).toHaveLength(9);
     expect(ids.every((s) => s.toString().startsWith("4/"))).toBe(true);
+    expect(() => [
+      ...mixed.iter().timeInterval(calendar).singleIdsAtZoom(3),
+    ]).toThrow(SpatialIdError);
+    expect(() => new SpatialIdSet().iter().singleIdsAtZoom(99)).toThrow(
+      SpatialIdError,
+    );
   });
 });
 
