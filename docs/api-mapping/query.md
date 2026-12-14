@@ -13,7 +13,6 @@
 | 入力源から `Query` を作る | `source.query()`, `Query::from(source)` | `source.query()`, `Query.from(source)` |
 | 同期で評価できる入力源だけを含む | `Query<V, ReadSync>` | `Query<V, ReadSync>` |
 | 非同期でしか評価できない入力源（HTTP など）を含む | `Query<V, ReadAsync>` | `Query<V, ReadAsync>` |
-| 独自の入力源を実装する | `Source`, `SyncSource` トレイト | — |
 
 `source.query()` を使うには、Rust では `Source` トレイトを、TypeScript では `query` モジュールを import する。
 

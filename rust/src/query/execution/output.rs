@@ -9,8 +9,8 @@ use futures_util::{FutureExt, Stream};
 
 /// [`Query::get`](crate::query::Query::get) などの結果を順に返す列。
 ///
-/// [`Stream`] として読むと、入力源を [`Source::read_async`](crate::query::Source::read_async) で読む。
-/// `M` が [`ReadSync`] のときは [`Iterator`] としても読め、入力源を [`SyncSource::read`](crate::query::SyncSource::read) で読む。
+/// [`Stream`] として読むと、入力源を非同期に読む。
+/// `M` が [`ReadSync`] のときは [`Iterator`] としても読め、入力源を同期に読む。
 /// 結果をまとめて受け取るには、[`Iterator::collect`] や `TryStreamExt::try_collect` で受け取るコレクションに集める。
 ///
 /// ```

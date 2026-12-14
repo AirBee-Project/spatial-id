@@ -9,7 +9,7 @@ use futures_util::future::{FutureExt, LocalBoxFuture};
 use futures_util::{SinkExt, Stream, StreamExt};
 use js_sys::{Array, Promise, TypeError};
 use spatial_id::collection::{DiskValue, ValueType, http};
-use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
+use spatial_id::query::{Query as Inner, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
 use spatial_id::{Error, RangeId};
 use std::cell::RefCell;
@@ -99,7 +99,7 @@ type Batch = Result<Array, JsValue>;
 
 /// 開いた [`http::SpatialIdMap`] と、その値の直し方。
 struct Remote<D: Decode> {
-    map: http::SpatialIdMap<D::Disk>,
+    map: Arc<http::SpatialIdMap<D::Disk>>,
     decode: D,
 }
 
@@ -139,23 +139,6 @@ impl<D: Decode> Remote<D> {
                 return;
             }
         }
-    }
-}
-
-/// 開いたコレクションを、JS の [`Value`] として Query の入力にする。
-struct SharedJs<D: Decode>(Arc<Remote<D>>, Failure);
-
-impl<D: Decode> Source for SharedJs<D> {
-    type Value = Value;
-    type Mode = ReadAsync;
-
-    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, Value> {
-        Box::pin(self.0.map.read_async(targets).map(|item| {
-            item.and_then(|(id, value)| {
-                let value = self.0.decode.to_value(value).map_err(|e| self.1.fail(e))?;
-                Ok((id, value))
-            })
-        }))
     }
 }
 
@@ -222,7 +205,14 @@ impl<D: Decode> RemoteMap for Remote<D> {
     }
 
     fn query_js(self: Arc<Self>, failure: &Failure) -> Inner<Value, ReadAsync> {
-        SharedJs(self, failure.clone()).query()
+        let failure = failure.clone();
+        let remote = self.clone();
+        Arc::clone(&self.map).query().__try_map(move |value| {
+            remote
+                .decode
+                .to_value(value)
+                .map_err(|e| failure.fail(e).into())
+        })
     }
 }
 
@@ -252,7 +242,7 @@ impl HttpSpatialIdMap {
         {
             let map = http::SpatialIdMap::open(url).await.map_err(to_js_error)?;
             Ok(Arc::new(Remote {
-                map,
+                map: Arc::new(map),
                 decode: PhantomData::<V>,
             }))
         }
@@ -287,7 +277,7 @@ impl HttpSpatialIdMap {
             .map(|name| Arc::from(name.as_str()))
             .collect();
         Ok(Self(Arc::new(Remote {
-            map,
+            map: Arc::new(map),
             decode: EnumNames(names),
         })))
     }

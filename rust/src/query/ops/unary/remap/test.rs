@@ -188,13 +188,15 @@ fn remap_or_propagates_error() {
 
 struct AsyncMap<V>(SpatialIdMap<V>);
 
+impl<V: crate::SafeValue + 'static> crate::query::SourceSealed<V> for AsyncMap<V> {
+    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V> {
+        crate::query::SourceSealed::read_async(&self.0, targets)
+    }
+}
+
 impl<V: crate::SafeValue + 'static> Source for AsyncMap<V> {
     type Value = V;
     type Mode = ReadAsync;
-
-    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, Self::Value> {
-        self.0.read_async(targets)
-    }
 }
 
 #[test]

@@ -2,6 +2,7 @@ use crate::query::query_iter::{BoxFuture, QueryIter, QueryStream};
 use crate::query::{Query, QueryNode};
 use crate::{Error, RangeId};
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 /// [`Query`] が扱える値。条件を満たす型には自動で実装される。
@@ -9,34 +10,14 @@ pub trait SafeValue: PartialEq + Clone + Send + Sync {}
 
 impl<T: PartialEq + Clone + Send + Sync> SafeValue for T {}
 
-/// クエリのデータを提供するTrait。[`SpatialIdMap`](crate::SpatialIdMap) やリモートのデータベースなどに実装する。
+/// クエリの入力源となるコレクションを表すトレイト。
 ///
-/// # 実装の仕方
-///
-/// 同期でも読めるなら [`Mode`](Self::Mode) を [`ReadSync`] にして [`SyncSource`] も実装する。
-/// ネットワーク越しに読むなど、非同期でしか読めないなら [`ReadAsync`] にする。
-/// [`ReadAsync`] の入力源を含む [`Query`] は、[`QueryOutput`](crate::query::QueryOutput) を [`Stream`](futures_util::Stream) として読む方法でしか評価できない。
-///
-/// 返す列は [`QueryIter`] の制約を満たす。
-/// [`QueryIter`] を作る `QueryIter::from_ordered` は `unstable` feature でだけ公開されるので、
-/// クレートの外で実装するにはこの feature が要る。
-///
-/// - FlexId の Z-order 列で読み出せるなら、`QueryIter::from_ordered` で包んで逐次に流す。
-///   `FlexId::zorder_key` の昇順で保存したデータベースを、その順に一度だけ走査し、
-///   `targets` のどれかと [`intersects_range`](crate::FlexId::intersects_range) する要素を返す場合がこれにあたる。
-///   `targets` ごとに分けて読むと、複数の `targets` と重なる要素が重複し、順序も崩れうるので、
-///   全ての `targets` をまとめて一度に読む。
-pub trait Source: Send + Sync {
+/// 実装はこのクレートのコレクションに限り、外部の型には実装できない。
+pub trait Source: sealed::SourceSealed<Self::Value> + Send + Sync {
     type Value: SafeValue;
 
     /// 同期で読めるなら [`ReadSync`]、非同期でしか読めないなら [`ReadAsync`]。
     type Mode: ReadMode;
-
-    /// `targets` のどれかと重なる要素を、それぞれ1回ずつ、[`QueryIter`] の制約を満たす順に非同期に返す。
-    ///
-    /// `targets` は互いに重なっていてもよく、順序も問わない。
-    /// 返す要素は `targets` の外にはみ出していてもよい。
-    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, Self::Value>;
 
     fn query(self) -> Query<Self::Value, Self::Mode>
     where
@@ -47,10 +28,28 @@ pub trait Source: Send + Sync {
 }
 
 /// 同期でも読める [`Source`]。
-pub trait SyncSource: Source<Mode = ReadSync> {
-    /// [`read_async`](Source::read_async) と同じ要素を、[`QueryIter`] で同期に返す。
-    fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, Self::Value>, Error>;
+///
+/// 実装はこのクレートのコレクションに限り、外部の型には実装できない。
+pub trait SyncSource: Source<Mode = ReadSync> + sealed::SyncSourceSealed<Self::Value> {}
+
+impl<S: Source> sealed::SourceSealed<S::Value> for Arc<S> {
+    fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, S::Value> {
+        (**self).read_async(targets)
+    }
 }
+
+impl<S: Source> Source for Arc<S> {
+    type Value = S::Value;
+    type Mode = S::Mode;
+}
+
+impl<S: SyncSource> sealed::SyncSourceSealed<S::Value> for Arc<S> {
+    fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, S::Value>, Error> {
+        (**self).read(targets)
+    }
+}
+
+impl<S: SyncSource> SyncSource for Arc<S> {}
 
 /// [`Query`] を同期で評価できるかを表す型。[`ReadSync`] と [`ReadAsync`] だけが実装する。
 pub trait ReadMode: sealed::Sealed + Send + Sync + 'static {
@@ -72,15 +71,28 @@ impl ReadMode for ReadAsync {
     type Join<M: ReadMode> = ReadAsync;
 }
 
-mod sealed {
+pub(crate) mod sealed {
+    use crate::query::query_iter::{QueryIter, QueryStream};
+    use crate::{Error, RangeId};
+
     pub trait Sealed {}
     impl Sealed for super::ReadSync {}
     impl Sealed for super::ReadAsync {}
+
+    pub trait SourceSealed<V> {
+        /// `targets` のどれかと重なる要素を、それぞれ1回ずつ、[`QueryIter`] の制約を満たす順に非同期に返す。
+        fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V>;
+    }
+
+    pub trait SyncSourceSealed<V>: SourceSealed<V> {
+        /// [`SourceSealed::read_async`] と同じ要素を、[`QueryIter`] で同期に返す。
+        fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, V>, Error>;
+    }
 }
 
 /// [`Query`] の木に置く、読み方を消した入力源。
 pub(crate) trait DynSource<V>: Send + Sync {
-    /// [`SyncSource::read`] と同じ。同期の評価は [`ReadSync`] の [`Query`] からしか始まらないので、[`ReadAsync`] の入力源では呼ばれない。
+    /// 同期の評価は [`ReadSync`] の [`Query`] からしか始まらないので、[`ReadAsync`] の入力源では呼ばれない。
     fn read<'a>(&'a self, targets: &[RangeId]) -> Result<QueryIter<'a, V>, Error>;
 
     fn read_async<'a>(&'a self, targets: &'a [RangeId]) -> QueryStream<'a, V>;

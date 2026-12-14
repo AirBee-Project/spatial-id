@@ -13,7 +13,8 @@ pub use execution::QueryOutput;
 pub use ops::unary::falloff::FalloffPattern;
 #[cfg(feature = "unstable")]
 pub use plan::{Axis, MergePolicyKind, QueryPlan, QueryValue};
-pub use query_iter::{QueryIter, QueryStream};
+pub(crate) use query_iter::{QueryIter, QueryStream};
+pub(crate) use traits::sealed::{SourceSealed, SyncSourceSealed};
 pub(crate) use traits::{
     AsyncBox, BinaryOperator, DynSource, DynUnary, SyncBox, UnaryNode, UnaryOperator,
 };
@@ -83,6 +84,42 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
             (lhs, rhs) => QueryNode::Binary(Arc::new(op), Box::new(lhs), Box::new(rhs)),
         };
         Query::new(node)
+    }
+
+    /// Wasm 内部ブリッジ用。各要素の値だけを変換する。
+    #[doc(hidden)]
+    pub fn __try_map<W: SafeValue + 'static>(
+        self,
+        f: impl Fn(V) -> Result<W, Error> + Send + Sync + 'static,
+    ) -> Query<W, M> {
+        struct TryMap<V, W, F>(F, PhantomData<fn(V) -> W>);
+
+        impl<V, W, F> UnaryOperator<V, W> for TryMap<V, W, F>
+        where
+            V: SafeValue + 'static,
+            W: SafeValue + 'static,
+            F: Fn(V) -> Result<W, Error> + Send + Sync + 'static,
+        {
+            fn validate(&self) -> Result<(), Error> {
+                Ok(())
+            }
+
+            fn reverse_target(
+                &self,
+                output_target: crate::RangeId,
+                out: &mut alloc::vec::Vec<crate::RangeId>,
+            ) {
+                out.push(output_target);
+            }
+
+            fn run<'a>(&'a self, input: QueryIter<'a, V>) -> Result<QueryIter<'a, W>, Error> {
+                Ok(QueryIter::new(input.map(move |item| {
+                    item.and_then(|(id, value)| Ok((id, (self.0)(value)?)))
+                })))
+            }
+        }
+
+        self.wrap_unary(TryMap(f, PhantomData))
     }
 }
 
