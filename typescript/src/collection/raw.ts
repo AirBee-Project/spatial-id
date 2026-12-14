@@ -1,11 +1,12 @@
 import { FlexId } from "../spatial-id/flexId.js";
+import { RangeId } from "../spatial-id/rangeId.js";
 import type { SpatialId } from "../spatial-id/spatialId.js";
 import { TZoomLevel, ZoomLevel } from "../spatial-id/zoomLevel.js";
 import type { AllowedIntervals } from "../time/allowedIntervals.js";
+import { Interval } from "../time/interval.js";
 
 export {
   decodeIds,
-  decodeSingleIds,
   type RawHttpMap,
   type RawMap,
   type RawQuery,
@@ -70,20 +71,22 @@ export function decodeFlexIdAt(values: Float64Array, n: number): FlexId {
   return flexIdFrom((k) => values[n * 8 + k] as number);
 }
 
-/** {@link AllowedIntervals} は候補の秒数の列で渡し、省略は `undefined` のまま渡す。 */
-export function encodeIntervals(
-  intervals: AllowedIntervals | undefined,
-): Float64Array | undefined {
-  return intervals && Float64Array.from(intervals, (i) => i.seconds());
+/** `values` の `n` 番目の {@link RangeId} だけを直す。 */
+export function decodeRangeIdAt(values: Float64Array, n: number): RangeId {
+  const at = (k: number) => values[n * 10 + k] as number;
+  return RangeId.createUncheckedWithTime(
+    ZoomLevel.createUnchecked(at(0)),
+    [at(1), at(2)],
+    [at(3), at(4)],
+    [at(5), at(6)],
+    Interval.create(at(7)),
+    [at(8), at(9)],
+  );
 }
 
-/** Wasm が返す `[ID の数値列, 値の配列]` を、`decode` で直した ID と値の組にする。 */
-export function decodeEntries<I, V>(
-  [ids, values]: [Float64Array, unknown[]],
-  decode: (values: Float64Array) => I[],
-): [I, V][] {
-  // Wasm は値の型を知らないので、挿入したときの `V` に戻す
-  return decode(ids).map((id, n) => [id, values[n] as V]);
+/** {@link AllowedIntervals} は候補の秒数の列で渡す。 */
+export function encodeIntervals(intervals: AllowedIntervals): Float64Array {
+  return Float64Array.from(intervals, (i) => i.seconds());
 }
 
 /** Wasm 側は相対 URL を解決できないので、ブラウザではページの URL を基準に絶対 URL にしてから渡す。 */

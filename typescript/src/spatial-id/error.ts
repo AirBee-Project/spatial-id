@@ -12,6 +12,14 @@ export type SpatialIdErrorInfo =
       z: number;
     }
   | {
+      /** 現在のズームレベルから、要求されたズームレベルへ移れない。 */
+      kind: "ZoomLevelTransitionOutOfRange";
+      /** 現在のズームレベル。 */
+      currentZ: number;
+      /** 要求されたズームレベル。 */
+      targetZ: number;
+    }
+  | {
       /** 高度方向インデックス `f` が、ズームレベル `z` の範囲外。 */
       kind: "FOutOfRange";
       /** ズームレベル。 */
@@ -79,6 +87,8 @@ export class SpatialIdError extends Error {
     switch (info.kind) {
       case "ZOutOfRange":
         return `ZoomLevel '${info.z}' is out of range`;
+      case "ZoomLevelTransitionOutOfRange":
+        return `Target zoom level '${info.targetZ}' is invalid for current zoom level '${info.currentZ}'`;
       case "FOutOfRange":
         return `F coordinate '${info.f}' is out of range for ZoomLevel '${info.z}'`;
       case "XOutOfRange":

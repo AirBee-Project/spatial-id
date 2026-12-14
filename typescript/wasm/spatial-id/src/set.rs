@@ -52,26 +52,10 @@ impl SpatialIdSet {
         ))
     }
 
-    #[wasm_bindgen(js_name = reconstructedTimeRanges)]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Vec<f64>, JsError> {
+    #[wasm_bindgen(js_name = timeInterval)]
+    pub fn time_interval(&self, allowed_intervals: Vec<f64>) -> Result<Vec<f64>, JsError> {
         let allowed_intervals = decode_intervals(allowed_intervals)?;
-        Ok(encode_ids(
-            self.0.reconstructed_time_ranges(allowed_intervals.as_ref()),
-        ))
-    }
-
-    #[wasm_bindgen(js_name = flatSingleIds)]
-    pub fn flat_single_ids(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Vec<f64>, JsError> {
-        let allowed_intervals = decode_intervals(allowed_intervals)?;
-        Ok(encode_ids(
-            self.0.flat_single_ids(allowed_intervals.as_ref()),
-        ))
+        Ok(encode_ids(self.0.iter().time_interval(&allowed_intervals)))
     }
 
     pub fn union(&self, other: &SpatialIdSet) -> SpatialIdSet {

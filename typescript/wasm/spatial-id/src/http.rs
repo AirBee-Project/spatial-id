@@ -1,20 +1,24 @@
 //! spatial-id の HTTP で読むコレクションを JS から使えるようにする。
 //!
-//! 読み出しはすべて Promise を返す。開いたコレクションは `Arc` で持ち、読み出し中の Promise と共有する。
+//! 読み出しは Promise か、読めた分ずつ Promise で返す [`HttpIter`] を返す。開いたコレクションは `Arc` で持ち、読み出し中の Promise と共有する。
 
 use crate::codec::{Encode, decode, decode_intervals, encode_entries, to_js_error};
 use crate::value::{Failure, JsErrorKind, Value};
-use futures_util::StreamExt;
+use futures_channel::mpsc::{self, Receiver, Sender};
 use futures_util::future::{FutureExt, LocalBoxFuture};
+use futures_util::{SinkExt, Stream, StreamExt};
 use js_sys::{Array, Promise, TypeError};
-use spatial_id::RangeId;
 use spatial_id::collection::{DiskValue, ValueType, http};
 use spatial_id::query::{Query as Inner, QueryStream, ReadAsync, SafeValue, Source};
 use spatial_id::time::AllowedIntervals;
+use spatial_id::{Error, RangeId};
+use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::pin::pin;
+use std::rc::Rc;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::future_to_promise;
+use wasm_bindgen_futures::{future_to_promise, spawn_local};
 
 /// ファイルの値を JS の値に直す方法。値の型を開くときにしか決められないので、値として持つ。
 trait Decode: Send + Sync + 'static {
@@ -90,10 +94,52 @@ impl Decode for EnumNames {
     }
 }
 
+/// [`HttpIter`] が JS に渡す `[ID の数値列, 値の配列]` か、読み出しの失敗。
+type Batch = Result<Array, JsValue>;
+
 /// 開いた [`http::SpatialIdMap`] と、その値の直し方。
 struct Remote<D: Decode> {
     map: http::SpatialIdMap<D::Disk>,
     decode: D,
+}
+
+impl<D: Decode> Remote<D> {
+    /// JS に1回で渡す要素の数の上限。
+    const BATCH: usize = 1024;
+
+    /// `entries` を読めた分ずつ `[ID の数値列, 値の配列]` にして `sender` に送る。
+    /// 受け取る側がなくなるか、失敗を送ったら終わる。
+    async fn send(
+        &self,
+        entries: impl Stream<Item = Result<(impl Encode, D::Disk), Error>>,
+        mut sender: Sender<Batch>,
+    ) {
+        let mut batches = pin!(entries.ready_chunks(Self::BATCH));
+        while let Some(batch) = batches.next().await {
+            let mut read = Vec::with_capacity(batch.len());
+            let mut failure = None;
+            for entry in batch {
+                match entry {
+                    Ok(entry) => read.push(entry),
+                    Err(e) => {
+                        failure = Some(to_js_error(e).into());
+                        break;
+                    }
+                }
+            }
+            let encoded = self.decode.encode_entries(read.into_iter());
+            let stop = encoded.is_err() || failure.is_some();
+            if sender.send(encoded).await.is_err() {
+                return;
+            }
+            if let Some(failure) = failure {
+                let _ = sender.send(Err(failure)).await;
+            }
+            if stop {
+                return;
+            }
+        }
+    }
 }
 
 /// 開いたコレクションを、JS の [`Value`] として Query の入力にする。
@@ -123,11 +169,8 @@ pub(crate) trait RemoteMap: Send + Sync {
         overlapping: bool,
     ) -> LocalBoxFuture<'static, Result<Array, JsValue>>;
 
-    fn fetch_time_ranges(
-        self: Arc<Self>,
-        intervals: Option<AllowedIntervals>,
-        flat: bool,
-    ) -> LocalBoxFuture<'static, Result<Array, JsValue>>;
+    /// 全体を読む列を返す。`allowed` を渡すと時間方向に結合する。
+    fn iter(self: Arc<Self>, allowed: Option<AllowedIntervals>) -> HttpIter;
 
     fn fetch_count(self: Arc<Self>) -> LocalBoxFuture<'static, Result<usize, JsValue>>;
 
@@ -154,22 +197,20 @@ impl<D: Decode> RemoteMap for Remote<D> {
         .boxed_local()
     }
 
-    fn fetch_time_ranges(
-        self: Arc<Self>,
-        intervals: Option<AllowedIntervals>,
-        flat: bool,
-    ) -> LocalBoxFuture<'static, Result<Array, JsValue>> {
-        async move {
-            let intervals = intervals.as_ref();
-            if flat {
-                let ids = self.map.flat_single_ids(intervals).await;
-                self.decode.encode_entries(ids.map_err(to_js_error)?)
-            } else {
-                let ranges = self.map.reconstructed_time_ranges(intervals).await;
-                self.decode.encode_entries(ranges.map_err(to_js_error)?)
+    fn iter(self: Arc<Self>, allowed: Option<AllowedIntervals>) -> HttpIter {
+        // 列は開いたマップを借りるので、マップを持つタスクの中で読み、読んだ分をチャンネルで渡す。
+        // 容量 0 なので、JS が次を求めるまで先へは読まない
+        let (sender, receiver) = mpsc::channel(0);
+        spawn_local(async move {
+            match &allowed {
+                None => self.send(self.map.iter().flex_ids(), sender).await,
+                Some(allowed) => {
+                    self.send(self.map.iter().time_interval(allowed), sender)
+                        .await
+                }
             }
-        }
-        .boxed_local()
+        });
+        HttpIter(Rc::new(RefCell::new(Some(receiver))))
     }
 
     fn fetch_count(self: Arc<Self>) -> LocalBoxFuture<'static, Result<usize, JsValue>> {
@@ -196,16 +237,6 @@ impl HttpSpatialIdMap {
 
     fn fetch(&self, id: &[f64], overlapping: bool) -> Result<Promise, JsError> {
         let entries = self.0.clone().fetch(decode(id)?, overlapping);
-        Ok(future_to_promise(entries.map(|r| r.map(JsValue::from))))
-    }
-
-    fn fetch_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-        flat: bool,
-    ) -> Result<Promise, JsError> {
-        let intervals = decode_intervals(allowed_intervals)?;
-        let entries = self.0.clone().fetch_time_ranges(intervals, flat);
         Ok(future_to_promise(entries.map(|r| r.map(JsValue::from))))
     }
 }
@@ -288,23 +319,14 @@ impl HttpSpatialIdMap {
         self.fetch(id, true)
     }
 
-    #[wasm_bindgen(
-        js_name = reconstructedTimeRanges,
-        unchecked_return_type = "Promise<[Float64Array, unknown[]]>"
-    )]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Promise, JsError> {
-        self.fetch_time_ranges(allowed_intervals, false)
+    pub fn iter(&self) -> HttpIter {
+        self.0.clone().iter(None)
     }
 
-    #[wasm_bindgen(
-        js_name = flatSingleIds,
-        unchecked_return_type = "Promise<[Float64Array, unknown[]]>"
-    )]
-    pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Promise, JsError> {
-        self.fetch_time_ranges(allowed_intervals, true)
+    #[wasm_bindgen(js_name = timeInterval)]
+    pub fn time_interval(&self, allowed_intervals: Vec<f64>) -> Result<HttpIter, JsError> {
+        let allowed = decode_intervals(allowed_intervals)?;
+        Ok(self.0.clone().iter(Some(allowed)))
     }
 
     #[wasm_bindgen(unchecked_return_type = "Promise<number>")]
@@ -316,5 +338,26 @@ impl HttpSpatialIdMap {
     #[wasm_bindgen(js_name = isEmpty)]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+}
+
+/// [`HttpSpatialIdMap`] の `iter` と `timeInterval` が返す、読めた分ずつ要素を返す列。
+#[wasm_bindgen]
+pub struct HttpIter(Rc<RefCell<Option<Receiver<Batch>>>>);
+
+#[wasm_bindgen]
+impl HttpIter {
+    /// 次のまとまりを `[ID の数値列, 値の配列]` で返す。終わったら `undefined` を返す。
+    #[wasm_bindgen(unchecked_return_type = "Promise<[Float64Array, unknown[]] | undefined>")]
+    pub fn next(&self) -> Promise {
+        let slot = self.0.clone();
+        future_to_promise(async move {
+            let mut receiver = slot.borrow_mut().take().ok_or_else(|| {
+                JsError::new("next() was called before the previous call finished")
+            })?;
+            let batch = receiver.next().await;
+            *slot.borrow_mut() = Some(receiver);
+            batch.map_or(Ok(JsValue::UNDEFINED), |batch| batch.map(JsValue::from))
+        })
     }
 }

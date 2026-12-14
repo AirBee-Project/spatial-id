@@ -8,7 +8,7 @@
  * ```ts
  * const id = SingleId.create(12, 0, 3638, 1614).timeWith(Interval.HOUR, 0);
  * const set = new SpatialIdSet([id]);
- * set.reconstructedTimeRanges(AllowedIntervals.calendar());
+ * set.iter().timeInterval(AllowedIntervals.calendar());
  * ```
  *
  * @disableGroups
