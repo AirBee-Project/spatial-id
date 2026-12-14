@@ -3,6 +3,8 @@ import { SpatialIdMap as HttpSpatialIdMap } from "../../collection/http/spatialI
 import { SpatialIdMap } from "../../collection/mem/spatialIdMap.js";
 import { RangeId } from "../../spatial-id/rangeId.js";
 import { SingleId } from "../../spatial-id/singleId.js";
+import { QueryPlanError } from "../plan/error.js";
+import { QueryPlan } from "../plan/plan.js";
 import { Query, type ReadAsync } from "../query.js";
 
 /** z=20 の f=0、y=0 の行の、x 番目の ID。 */
@@ -318,5 +320,84 @@ describe("Query の型", () => {
   it("SpatialIdMap の値型はプリミティブに限られる", () => {
     // @ts-expect-error オブジェクト型は SpatialIdMap の値にできない
     () => new SpatialIdMap<{ a: number }>();
+  });
+});
+
+describe("QueryPlan", () => {
+  it("JSON を往復した木に入力を結びつけて評価できる", () => {
+    const plan = QueryPlan.input("labels", "string")
+      .remapOr([["high", 10]], 0, "uint32")
+      .falloffX(20, 2, "max")
+      .merge(QueryPlan.input("bonus", "uint32"), "sum");
+    const json = JSON.stringify(plan);
+    expect(JSON.parse(json).version).toBe(1);
+    const saved = QueryPlan.fromJSON(json, "uint32");
+    expect(saved.node).toEqual(plan.node);
+    expect(saved.inputs()).toEqual(
+      new Map([
+        ["bonus", "uint32"],
+        ["labels", "string"],
+      ]),
+    );
+
+    const labels = new SpatialIdMap<string>([[at(100), "high"]]);
+    const out = saved.bind({ labels, bonus: mapOf([[101, 5]]) }).get();
+    expect(row(out).get(100)).toBe(10);
+    expect(row(out).get(101)).toBe(10);
+  });
+
+  it("uint8 の和は型の最大値で止まる", () => {
+    const names = QueryPlan.input("a", "uint8").remapOr([[1, "one"]], "other");
+    expect(names.outputType()).toBe("string");
+    const out = QueryPlan.input("a", "uint8")
+      .merge(QueryPlan.input("b", "uint8"), "sum")
+      .bind({ a: mapOf([[100, 200]]), b: mapOf([[100, 100]]) })
+      .get();
+    expect(row(out).get(100)).toBe(255);
+  });
+
+  it("入力の過不足を種類つきの例外で返す", () => {
+    const plan = QueryPlan.input("a", "uint32");
+    const map = mapOf([[100, 1]]);
+    expect(() => plan.bind({})).toThrow(
+      expect.objectContaining({ info: { kind: "UnboundInput", name: "a" } }),
+    );
+    expect(() => plan.bind({ a: map, extra: map })).toThrow(
+      expect.objectContaining({ info: { kind: "UnusedInput", name: "extra" } }),
+    );
+  });
+
+  it("fromJSON は版・型・出力の型の誤りを弾く", () => {
+    const json = JSON.stringify(QueryPlan.input("a", "uint32"));
+    const kind = (f: () => unknown) => {
+      try {
+        f();
+      } catch (e) {
+        return e instanceof QueryPlanError ? e.info.kind : "other";
+      }
+      return "none";
+    };
+    expect(kind(() => QueryPlan.fromJSON(json, "uint32"))).toBe("none");
+    expect(kind(() => QueryPlan.fromJSON(json, "string"))).toBe("TypeMismatch");
+    expect(
+      kind(() =>
+        QueryPlan.fromJSON(
+          json.replace('"version":1', '"version":9'),
+          "uint32",
+        ),
+      ),
+    ).toBe("InvalidPlan");
+    const bad = JSON.stringify(
+      QueryPlan.input("a", "string").zoomOutFxy(19, "overwrite"),
+    ).replace('"overwrite"', '"sum"');
+    expect(kind(() => QueryPlan.fromJSON(bad, "string"))).toBe("TypeMismatch");
+    expect(
+      kind(() =>
+        QueryPlan.fromJSON(
+          '{"version":1,"plan":{"op":"input","name":"a"}}',
+          "uint32",
+        ),
+      ),
+    ).toBe("InvalidPlan");
   });
 });

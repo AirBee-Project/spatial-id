@@ -32,6 +32,23 @@ pub enum ValueType {
     Enum(Vec<String>),
 }
 
+impl ValueType {
+    /// 整数の型かどうか。
+    pub(crate) fn is_integer(&self) -> bool {
+        matches!(
+            self,
+            Self::Uint8
+                | Self::Uint16
+                | Self::Uint32
+                | Self::Uint64
+                | Self::Int8
+                | Self::Int16
+                | Self::Int32
+                | Self::Int64
+        )
+    }
+}
+
 impl fmt::Display for ValueType {
     /// `uint8` や `enum(low, high)` のように、TypeScript で型を指定するときの名前で書く。
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -239,24 +256,84 @@ impl DiskValue for String {
 // 外部から名前を参照できないので、DiskValue をこのクレートの型と derive マクロで実装した型だけに限れる。
 // マクロからは doc に出さない crate::__private を通して参照する
 pub(crate) mod sealed {
-    pub trait Sealed {}
+    use crate::query::plan::QueryValue;
+    use alloc::string::String;
+    use alloc::sync::Arc;
 
-    macro_rules! impl_sealed {
-        ($($t:ty),*) => {$(impl Sealed for $t {})*};
+    /// [`DiskValue`](super::DiskValue) を実装できる型。
+    ///
+    /// QueryPlan の値 [`QueryValue`] との変換も持つ。バイト列を経由せずに直接変換するために、型ごとに実装する。
+    pub trait Sealed {
+        /// 自身を [`QueryValue`] にする。
+        fn to_query_value(&self) -> QueryValue;
+
+        /// [`QueryValue`] から自身を作る。型や範囲が合わなければ `None` を返す。
+        fn from_query_value(value: &QueryValue) -> Option<Self>
+        where
+            Self: Sized;
     }
-    impl_sealed!(
-        (),
-        bool,
-        u8,
-        u16,
-        u32,
-        u64,
-        i8,
-        i16,
-        i32,
-        i64,
-        alloc::string::String
-    );
+
+    impl Sealed for () {
+        fn to_query_value(&self) -> QueryValue {
+            QueryValue::Empty
+        }
+
+        fn from_query_value(value: &QueryValue) -> Option<Self> {
+            matches!(value, QueryValue::Empty).then_some(())
+        }
+    }
+
+    impl Sealed for bool {
+        fn to_query_value(&self) -> QueryValue {
+            QueryValue::Bool(*self)
+        }
+
+        fn from_query_value(value: &QueryValue) -> Option<Self> {
+            match value {
+                QueryValue::Bool(b) => Some(*b),
+                _ => None,
+            }
+        }
+    }
+
+    macro_rules! impl_sealed_for_int {
+        ($as:ident: $($t:ty),*) => {$(
+            impl Sealed for $t {
+                fn to_query_value(&self) -> QueryValue {
+                    QueryValue::Int(i64::from(*self))
+                }
+
+                fn from_query_value(value: &QueryValue) -> Option<Self> {
+                    value.$as().and_then(|n| <$t>::try_from(n).ok())
+                }
+            }
+        )*};
+    }
+    impl_sealed_for_int!(as_u64: u8, u16, u32);
+    impl_sealed_for_int!(as_i64: i8, i16, i32, i64);
+
+    impl Sealed for u64 {
+        fn to_query_value(&self) -> QueryValue {
+            QueryValue::from(*self)
+        }
+
+        fn from_query_value(value: &QueryValue) -> Option<Self> {
+            value.as_u64()
+        }
+    }
+
+    impl Sealed for String {
+        fn to_query_value(&self) -> QueryValue {
+            QueryValue::String(Arc::from(self.as_str()))
+        }
+
+        fn from_query_value(value: &QueryValue) -> Option<Self> {
+            match value {
+                QueryValue::String(s) => Some(String::from(&**s)),
+                _ => None,
+            }
+        }
+    }
 }
 
 #[cfg(test)]

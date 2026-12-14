@@ -173,7 +173,23 @@ impl ToTokens for DiskEnum {
         let (variants, names): (Vec<_>, Vec<_>) = self.variants.iter().cloned().unzip();
         let indexes: Vec<u8> = (0..=u8::MAX).take(variants.len()).collect();
         tokens.extend(quote! {
-            impl ::spatial_id::__private::Sealed for #ident {}
+            impl ::spatial_id::__private::Sealed for #ident {
+                fn to_query_value(&self) -> ::spatial_id::query::plan::QueryValue {
+                    ::spatial_id::query::plan::QueryValue::String(::core::convert::From::from(
+                        match self { #(Self::#variants => #names,)* }
+                    ))
+                }
+
+                fn from_query_value(value: &::spatial_id::query::plan::QueryValue) -> ::core::option::Option<Self> {
+                    match value {
+                        ::spatial_id::query::plan::QueryValue::String(name) => match &**name {
+                            #(#names => ::core::option::Option::Some(Self::#variants),)*
+                            _ => ::core::option::Option::None,
+                        },
+                        _ => ::core::option::Option::None,
+                    }
+                }
+            }
 
             impl ::spatial_id::collection::DiskValue for #ident {
                 fn value_type() -> ::spatial_id::collection::ValueType {
