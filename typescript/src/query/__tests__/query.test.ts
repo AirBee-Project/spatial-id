@@ -118,6 +118,76 @@ describe("Query の単項演算", () => {
       ]),
     );
   });
+
+  it("remapOr は対応表に従って値を変換し、表にない値は既定値にする", () => {
+    const map = new SpatialIdMap<string>([
+      [at(100), "road"],
+      [at(101), "building"],
+      [at(102), "park"],
+    ]);
+    const out = Query.from(map)
+      .remapOr(
+        new Map([
+          ["road", 10],
+          ["building", 30],
+        ]),
+        0,
+      )
+      .get();
+    expect(row(out)).toEqual(
+      new Map([
+        [100, 10],
+        [101, 30],
+        [102, 0],
+      ]),
+    );
+  });
+
+  it("remapOr は重複キーで後の値を採る", () => {
+    const out = Query.from(mapOf([[100, 1]]))
+      .remapOr(
+        [
+          [1, 10],
+          [1, 20],
+        ],
+        0,
+      )
+      .get();
+    expect(row(out)).toEqual(new Map([[100, 20]]));
+  });
+
+  it("remapOr で数値へ変換したあと、数値の演算と合成をつなげられる", () => {
+    const labels = new SpatialIdMap<string>([[at(100), "high"]]);
+    const bonus = mapOf([[101, 5]]);
+    const out = labels
+      .query()
+      .remapOr([["high", 10]], 0)
+      .falloffX(20, 2, "max")
+      .merge(bonus, "sum")
+      .get();
+    expect(row(out).get(100)).toBe(10);
+    expect(row(out).get(101)).toBe(10);
+  });
+
+  it("数値の演算のあと、remapOr で数値以外の型へ変換できる", () => {
+    const out = Query.from(mapOf([[100, 4]]))
+      .falloffX(20, 1, "max")
+      .remapOr(
+        [
+          [4, "peak"],
+          [0, "edge"],
+        ],
+        "other",
+      )
+      .get();
+    expect(row(out)).toEqual(
+      new Map([
+        [99, "edge"],
+        [100, "peak"],
+        [101, "edge"],
+      ]),
+    );
+  });
 });
 
 describe("Query の二項演算", () => {

@@ -1,6 +1,7 @@
-use crate::query::Query;
-use crate::query::query_iter::{QueryIter, QueryStream};
+use crate::query::query_iter::{BoxFuture, QueryIter, QueryStream};
+use crate::query::{Query, QueryNode};
 use crate::{Error, RangeId};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 /// [`Query`] が扱える値。条件を満たす型には自動で実装される。
@@ -126,13 +127,15 @@ pub(crate) trait BinaryOperator<V: SafeValue + 'static>: Send + Sync {
     ) -> Result<QueryIter<'a, V>, Error>;
 }
 
-/// 単項演算子の定義。
-pub(crate) trait UnaryOperator<V: SafeValue + 'static>: Send + Sync {
+/// 単項演算子の定義。`Out` を省くと入力と同じ型 `In` を出力する。
+pub(crate) trait UnaryOperator<In: SafeValue + 'static, Out: SafeValue + 'static = In>:
+    Send + Sync
+{
     /// パラメーターの事前検証
     fn validate(&self) -> Result<(), Error>;
 
     /// [`QueryIter`] の制約を満たす `input` を受け取り、単項演算した結果を同じ制約を満たす列で返す。
-    fn run<'a>(&'a self, input: QueryIter<'a, V>) -> Result<QueryIter<'a, V>, Error>;
+    fn run<'a>(&'a self, input: QueryIter<'a, In>) -> Result<QueryIter<'a, Out>, Error>;
 
     /// 与えられた出力領域を計算するために必要な入力領域を `out` へ追加する。
     fn reverse_target(&self, output_target: RangeId, out: &mut Vec<RangeId>);
@@ -146,5 +149,53 @@ pub(crate) trait UnaryOperator<V: SafeValue + 'static>: Send + Sync {
         req.sort_unstable();
         req.dedup();
         req
+    }
+}
+
+/// [`Query`] の木に置く、入力の値の型を消した単項演算ノード。
+pub(crate) trait DynUnary<Out: SafeValue + 'static>: Send + Sync {
+    fn validate(&self) -> Result<(), Error>;
+
+    fn stream_within<'a>(&'a self, bounds: Vec<RangeId>) -> Result<QueryIter<'a, Out>, Error>;
+
+    fn stream_within_async<'a>(
+        &'a self,
+        bounds: Vec<RangeId>,
+    ) -> BoxFuture<'a, Result<QueryIter<'a, Out>, Error>>;
+}
+
+/// [`UnaryOperator`] とその入力 [`QueryNode`] を [`DynUnary`] にする包み。
+pub(crate) struct UnaryNode<O, In: SafeValue + 'static> {
+    pub(crate) op: O,
+    pub(crate) input: QueryNode<In>,
+}
+
+impl<In, Out, O> DynUnary<Out> for UnaryNode<O, In>
+where
+    In: SafeValue + 'static,
+    Out: SafeValue + 'static,
+    O: UnaryOperator<In, Out>,
+{
+    fn validate(&self) -> Result<(), Error> {
+        self.input.validate()?;
+        self.op.validate()
+    }
+
+    fn stream_within<'a>(&'a self, bounds: Vec<RangeId>) -> Result<QueryIter<'a, Out>, Error> {
+        self.op
+            .run(self.input.stream_within(self.op.input_bounds(bounds))?)
+    }
+
+    fn stream_within_async<'a>(
+        &'a self,
+        bounds: Vec<RangeId>,
+    ) -> BoxFuture<'a, Result<QueryIter<'a, Out>, Error>> {
+        Box::pin(async move {
+            let input = self
+                .input
+                .stream_within_async(self.op.input_bounds(bounds))
+                .await?;
+            self.op.run(input)
+        })
     }
 }

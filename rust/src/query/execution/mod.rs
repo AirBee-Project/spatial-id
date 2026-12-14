@@ -24,10 +24,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
     pub(crate) fn validate(&self) -> Result<(), Error> {
         match self {
             QueryNode::Source(_) => Ok(()),
-            QueryNode::Unary(op, input) => {
-                input.validate()?;
-                op.validate()
-            }
+            QueryNode::Unary(node) => node.validate(),
             QueryNode::Binary(op, lhs, rhs) => {
                 lhs.validate()?;
                 rhs.validate()?;
@@ -273,7 +270,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
 
         match self {
             QueryNode::Source(s) => s.read(&bounds),
-            QueryNode::Unary(op, input) => op.run(input.stream_within(op.input_bounds(bounds))?),
+            QueryNode::Unary(node) => node.stream_within(bounds),
             QueryNode::Binary(op, lhs, rhs) => {
                 let lhs_bounds = bounds.clone();
                 #[cfg(feature = "rayon")]
@@ -315,9 +312,7 @@ impl<V: SafeValue + 'static> QueryNode<V> {
                     }
                     Ok(QueryIter::new(items.into_iter()))
                 }
-                QueryNode::Unary(op, input) => {
-                    op.run(input.stream_within_async(op.input_bounds(bounds)).await?)
-                }
+                QueryNode::Unary(node) => node.stream_within_async(bounds).await,
                 QueryNode::Binary(op, lhs, rhs) => {
                     // 片方が失敗したら、もう片方は drop して読むのを止める
                     let (l, r) = future::try_join(

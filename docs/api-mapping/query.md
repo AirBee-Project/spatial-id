@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 空間の演算
+## 2. 単項演算
 
 | 働き | Rust | TypeScript |
 |---|---|---|
@@ -33,6 +33,7 @@
 | F 方向へ値を減らしながら広げる | `falloff_f(z, radius, direction, pattern, policy)` | `falloffF(z, radius, policy, { direction, pattern })` |
 | X 方向へ値を減らしながら広げる | `falloff_x(z, radius, direction, pattern, policy)` | `falloffX(z, radius, policy, { direction, pattern })` |
 | Y 方向へ値を減らしながら広げる | `falloff_y(z, radius, direction, pattern, policy)` | `falloffY(z, radius, policy, { direction, pattern })` |
+| 対応表に従って値を変換し、表にない値は既定値に変換する | `remap_or(table, default)` | `remapOr(table, defaultValue)` |
 
 `falloff_*` の `direction` は Rust では `Option<Side>`（`None` で両側）、TypeScript では `"lower"` / `"upper"`（省くと両側）で渡す。
 

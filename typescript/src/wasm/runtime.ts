@@ -99,6 +99,12 @@ export interface RawQuery {
     pattern: number,
     policy: number,
   ): void;
+  remapOr(
+    keys: unknown[],
+    values: unknown[],
+    defaultValue: unknown,
+    numericOut: boolean,
+  ): void;
   merge(policy: number): void;
   validate(): void;
   get(

@@ -2,6 +2,7 @@ use crate::FlexId;
 
 pub(crate) mod extrude;
 pub(crate) mod falloff;
+pub(crate) mod remap;
 pub(crate) mod shift;
 pub(crate) mod zoom_out;
 

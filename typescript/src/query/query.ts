@@ -418,6 +418,33 @@ export class Query<
   }
 
   /**
+   * 対応表 `table` に従って値を変換する。`table` にない値は `defaultValue` に変換する。
+   *
+   * `table` には `Map` や `[変換元, 変換先]` の配列など、組を返す任意の Iterable を渡せる。
+   * 同じ変換元が複数あるときは、後の値が使われる。
+   */
+  public remapOr<W extends SpatialIdValue>(
+    table: Iterable<readonly [V, W]>,
+    defaultValue: W,
+  ): Query<W, M> {
+    const keys: V[] = [];
+    const values: W[] = [];
+    for (const [k, v] of table) {
+      keys.push(k);
+      values.push(v);
+    }
+    const inputNumeric = this.numeric;
+    return new Query<W, M>(
+      (raw, asInt) => {
+        this.emit(raw, inputNumeric);
+        raw.remapOr(keys, values, defaultValue, asInt);
+      },
+      this.async,
+      false,
+    );
+  }
+
+  /**
    * `other` と重ね合わせ、重なる部分の値を `policy` で1つにする。片側にしかない部分はそのまま残す。
    *
    * 値が数値でなければ、`policy` には `overwrite` か `keepExisting` だけを渡せる。

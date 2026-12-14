@@ -12,7 +12,7 @@ use crate::set::SpatialIdSet;
 use crate::value::{Failure, JsErrorKind, Value};
 use futures_util::TryStreamExt;
 use futures_util::future::{AbortHandle, Abortable, Aborted};
-use js_sys::Array;
+use js_sys::{Array, TypeError};
 use spatial_id::collection::mem::{SpatialIdMap as InnerMap, SpatialIdSet as InnerSet};
 use spatial_id::query::merge_policy::{
     Average, KeepExisting, Max, Min, Overwrite, SaturatingSub, Sum,
@@ -513,6 +513,66 @@ impl Query {
             QueryNode::Js(_) => return Err(JsError::new("falloff requires numeric inputs")),
         });
         self.stack.push(entry);
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = remapOr)]
+    pub fn remap_or(
+        &mut self,
+        keys: Array,
+        values: Array,
+        default: JsValue,
+        numeric_out: bool,
+    ) -> Result<(), JsValue> {
+        let len = keys.length();
+        if len != values.length() {
+            return Err(JsError::new("mismatched remap table length").into());
+        }
+        let mut pairs = Vec::with_capacity(len as usize);
+        for i in 0..len {
+            let k = Value::try_from(&keys.get(i))?;
+            let v = Value::try_from(&values.get(i))?;
+            pairs.push((k, v));
+        }
+        let default = Value::try_from(&default)?;
+
+        let as_int = |v: Value| match v {
+            Value::Int(n) => Ok(n),
+            _ => Err(JsValue::from(TypeError::new(
+                "a numeric query value must be an integer",
+            ))),
+        };
+
+        let entry = self.pop()?;
+        let mapped = if numeric_out {
+            let default = as_int(default)?;
+            let int_pairs: Vec<(Value, i64)> = pairs
+                .into_iter()
+                .map(|(k, v)| Ok((k, as_int(v)?)))
+                .collect::<Result<_, JsValue>>()?;
+            map_entry!(entry, n => match n {
+                QueryNode::Js(q) => QueryNode::Int(q.remap_or(int_pairs, default)),
+                QueryNode::Int(q) => QueryNode::Int(q.remap_or(
+                    int_pairs.into_iter().filter_map(|(k, v)| match k {
+                        Value::Int(k) => Some((k, v)),
+                        _ => None,
+                    }),
+                    default,
+                )),
+            })
+        } else {
+            map_entry!(entry, n => match n {
+                QueryNode::Js(q) => QueryNode::Js(q.remap_or(pairs, default)),
+                QueryNode::Int(q) => QueryNode::Js(q.remap_or(
+                    pairs.into_iter().filter_map(|(k, v)| match k {
+                        Value::Int(k) => Some((k, v)),
+                        _ => None,
+                    }),
+                    default,
+                )),
+            })
+        };
+        self.stack.push(mapped);
         Ok(())
     }
 
