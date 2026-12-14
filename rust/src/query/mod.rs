@@ -3,16 +3,13 @@
 mod execution;
 pub mod merge_policy;
 pub(crate) mod ops;
-#[cfg(any(test, feature = "unstable"))]
-mod plan;
+pub mod plan;
 mod query_iter;
 mod traits;
 
 pub use crate::error::QueryError;
 pub use execution::QueryOutput;
 pub use ops::unary::falloff::FalloffPattern;
-#[cfg(feature = "unstable")]
-pub use plan::{Axis, MergePolicyKind, QueryPlan, QueryValue};
 pub(crate) use query_iter::{QueryIter, QueryStream};
 pub(crate) use traits::sealed::{SourceSealed, SyncSourceSealed};
 pub(crate) use traits::{

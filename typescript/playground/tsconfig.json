@@ -14,7 +14,8 @@
       "@airbee-project/spatial-id/collection/http": [
         "../src/collection/http/index.ts"
       ],
-      "@airbee-project/spatial-id/query": ["../src/query/index.ts"]
+      "@airbee-project/spatial-id/query": ["../src/query/index.ts"],
+      "@airbee-project/spatial-id/query/plan": ["../src/query/plan/index.ts"]
     }
   },
   "include": [".", "../src/**/index.ts"]

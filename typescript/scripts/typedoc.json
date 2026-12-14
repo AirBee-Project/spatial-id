@@ -8,7 +8,8 @@
     "../src/collection/index.ts",
     "../src/collection/mem/index.ts",
     "../src/collection/http/index.ts",
-    "../src/query/index.ts"
+    "../src/query/index.ts",
+    "../src/query/plan/index.ts"
   ],
   "tsconfig": "../tsconfig.build.json",
   "out": "../docs",

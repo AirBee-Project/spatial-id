@@ -9,6 +9,7 @@ import { encodeId, type RawQuery, wasm } from "../collection/raw.js";
 import type { FlexId } from "../spatial-id/flexId.js";
 import type { SpatialId } from "../spatial-id/spatialId.js";
 import { SpatialIdBase } from "../spatial-id/spatialIdBase.js";
+import { QueryPlan } from "./plan/plan.js";
 
 /**
  * 同じ場所に複数の値が重なったときに、1つにまとめる規則。
@@ -46,9 +47,21 @@ export type FalloffPattern = "linear" | "quadraticIn" | "quadraticOut";
  *
  * @inline
  */
-type PolicyFor<V> = [V] extends [number]
+export type PolicyFor<V> = [V] extends [number]
   ? MergePolicy
   : "overwrite" | "keepExisting";
+
+/**
+ * 減衰の演算のオプション。
+ *
+ * @inline
+ */
+export interface FalloffOptions {
+  /** 値の減らし方。既定は `linear`。 */
+  pattern?: FalloffPattern;
+  /** 広げる向き。`upper` は座標の大きい側、`lower` は小さい側。省くと両側に広げる。 */
+  direction?: "upper" | "lower";
+}
 
 /**
  * 評価する範囲。1つの ID か、ID の並び。省くと全体を評価する。
@@ -56,50 +69,6 @@ type PolicyFor<V> = [V] extends [number]
  * @inline
  */
 type Targets = SpatialId | Iterable<SpatialId> | undefined;
-
-type Axis = "f" | "x" | "y";
-
-/** Rust 側の `QueryPlan` と同じ構造の JSON 表現。 */
-type QueryPlanNode =
-  | { op: "input"; name: string }
-  | { op: "shift"; axis: Axis; z: number; index: number; input: QueryPlanNode }
-  | {
-      op: "zoomOutFxy";
-      z: number;
-      policy: MergePolicy;
-      input: QueryPlanNode;
-    }
-  | {
-      op: "extrude";
-      axis: Axis;
-      z: number;
-      start: number;
-      end: number;
-      policy: MergePolicy;
-      input: QueryPlanNode;
-    }
-  | {
-      op: "falloff";
-      axis: Axis;
-      z: number;
-      radius: number;
-      direction?: "upper" | "lower" | undefined;
-      pattern?: FalloffPattern | undefined;
-      policy: MergePolicy;
-      input: QueryPlanNode;
-    }
-  | {
-      op: "remapOr";
-      table: [unknown, unknown][];
-      default: unknown;
-      input: QueryPlanNode;
-    }
-  | {
-      op: "merge";
-      policy: MergePolicy;
-      lhs: QueryPlanNode;
-      rhs: QueryPlanNode;
-    };
 
 type BoundSource = SpatialIdMap<SpatialIdValue> | AnyHttpMap;
 
@@ -208,7 +177,7 @@ export class Query<
   V extends SpatialIdValue = SpatialIdValue,
   M extends ReadMode = ReadSync,
 > {
-  private readonly plan: QueryPlanNode;
+  private readonly plan: QueryPlan<V>;
   private readonly sources: ReadonlyMap<string, BoundSource>;
   /** 型の `M` は実行時には残らないので、評価の仕方を選ぶために持つ。 */
   private readonly async: boolean;
@@ -216,7 +185,7 @@ export class Query<
   declare private readonly mode: M;
 
   private constructor(
-    plan: QueryPlanNode,
+    plan: QueryPlan<V>,
     sources: ReadonlyMap<string, BoundSource>,
     async: boolean,
   ) {
@@ -246,11 +215,22 @@ export class Query<
   ): Query<SpatialIdValue, ReadMode> {
     if (source instanceof Query) return source;
     const name = `$${nextInputId++}`;
-    return new Query(
-      { op: "input", name },
+    return Query.bound(
+      // biome-ignore lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない
+      QueryPlan["of"]({ op: "input", name }),
       new Map([[name, source]]),
-      source instanceof HttpSpatialIdMap,
     );
+  }
+
+  /** {@link QueryPlan.bind} からも呼ぶ。入力の名前と型の検証は呼び出し側で済ませる。 */
+  private static bound<V extends SpatialIdValue, M extends ReadMode>(
+    plan: QueryPlan<V>,
+    sources: ReadonlyMap<string, BoundSource>,
+  ): Query<V, M> {
+    const async = [...sources.values()].some(
+      (source) => source instanceof HttpSpatialIdMap,
+    );
+    return new Query<V, M>(plan, sources, async);
   }
 
   private static encodeTargets(targets: Targets): Float64Array | undefined {
@@ -264,31 +244,23 @@ export class Query<
     return out;
   }
 
-  private static toJsonValue(value: SpatialIdValue): unknown {
-    return value === undefined ? null : value;
-  }
-
-  private wrap<W extends SpatialIdValue = V>(plan: QueryPlanNode): Query<W, M> {
+  private wrap<W extends SpatialIdValue = V>(plan: QueryPlan<W>): Query<W, M> {
     return new Query<W, M>(plan, this.sources, this.async);
-  }
-
-  private shift(axis: Axis, z: number, index: number): Query<V, M> {
-    return this.wrap({ op: "shift", axis, z, index, input: this.plan });
   }
 
   /** ズームレベル `z` のインデックスで、F 方向へ `index` 個分だけ平行移動する。 */
   public shiftF(z: number, index: number): Query<V, M> {
-    return this.shift("f", z, index);
+    return this.wrap(this.plan.shiftF(z, index));
   }
 
   /** ズームレベル `z` のインデックスで、X 方向へ `index` 個分だけ平行移動する。 */
   public shiftX(z: number, index: number): Query<V, M> {
-    return this.shift("x", z, index);
+    return this.wrap(this.plan.shiftX(z, index));
   }
 
   /** ズームレベル `z` のインデックスで、Y 方向へ `index` 個分だけ平行移動する。 */
   public shiftY(z: number, index: number): Query<V, M> {
-    return this.shift("y", z, index);
+    return this.wrap(this.plan.shiftY(z, index));
   }
 
   /**
@@ -297,25 +269,7 @@ export class Query<
    * 値が数値でなければ、`policy` には `overwrite` か `keepExisting` だけを渡せる。
    */
   public zoomOutFxy(z: number, policy: PolicyFor<V>): Query<V, M> {
-    return this.wrap({ op: "zoomOutFxy", z, policy, input: this.plan });
-  }
-
-  private extrude(
-    axis: Axis,
-    z: number,
-    start: number,
-    end: number,
-    policy: MergePolicy,
-  ): Query<V, M> {
-    return this.wrap({
-      op: "extrude",
-      axis,
-      z,
-      start,
-      end,
-      policy,
-      input: this.plan,
-    });
+    return this.wrap(this.plan.zoomOutFxy(z, policy));
   }
 
   /**
@@ -329,7 +283,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude("f", z, start, end, policy);
+    return this.wrap(this.plan.extrudeF(z, start, end, policy));
   }
 
   /** {@link Query.extrudeF} と同じだが、X 方向へ引き延ばす。 */
@@ -339,7 +293,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude("x", z, start, end, policy);
+    return this.wrap(this.plan.extrudeX(z, start, end, policy));
   }
 
   /** {@link Query.extrudeF} と同じだが、Y 方向へ引き延ばす。 */
@@ -349,27 +303,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude("y", z, start, end, policy);
-  }
-
-  private falloff(
-    this: Query<number, M>,
-    axis: Axis,
-    z: number,
-    radius: number,
-    policy: MergePolicy,
-    options: FalloffOptions | undefined,
-  ): Query<number, M> {
-    return this.wrap({
-      op: "falloff",
-      axis,
-      z,
-      radius,
-      direction: options?.direction,
-      pattern: options?.pattern,
-      policy,
-      input: this.plan,
-    });
+    return this.wrap(this.plan.extrudeY(z, start, end, policy));
   }
 
   /**
@@ -386,7 +320,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff("f", z, radius, policy, options);
+    return this.wrap(this.plan.falloffF(z, radius, policy, options));
   }
 
   /** {@link Query.falloffF} と同じだが、X 方向へ広げる。 */
@@ -397,7 +331,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff("x", z, radius, policy, options);
+    return this.wrap(this.plan.falloffX(z, radius, policy, options));
   }
 
   /** {@link Query.falloffF} と同じだが、Y 方向へ広げる。 */
@@ -408,7 +342,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff("y", z, radius, policy, options);
+    return this.wrap(this.plan.falloffY(z, radius, policy, options));
   }
 
   /**
@@ -421,16 +355,8 @@ export class Query<
     table: Iterable<readonly [V, W]>,
     defaultValue: W,
   ): Query<W, M> {
-    const entries: [unknown, unknown][] = [];
-    for (const [k, v] of table) {
-      entries.push([Query.toJsonValue(k), Query.toJsonValue(v)]);
-    }
-    return this.wrap<W>({
-      op: "remapOr",
-      table: entries,
-      default: Query.toJsonValue(defaultValue),
-      input: this.plan,
-    });
+    // biome-ignore lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない
+    return this.wrap(this.plan["remap"](table, defaultValue, undefined));
   }
 
   /**
@@ -444,16 +370,15 @@ export class Query<
     policy: PolicyFor<V>,
   ): Query<V, Join<M, ModeOf<S>>> {
     const rhs = Query.of(other);
-    return new Query<V, Join<M, ModeOf<S>>>(
-      { op: "merge", policy, lhs: this.plan, rhs: rhs.plan },
+    return Query.bound(
+      this.plan.merge(rhs.plan as QueryPlan<V>, policy),
       new Map([...this.sources, ...rhs.sources]),
-      this.async || rhs.async,
     );
   }
 
   /** Wasm の Query を作ってソースを結びつける。途中で失敗したら、作った Query を解放してから投げる。 */
   private build(): RawQuery {
-    const raw = new (wasm().Query)(JSON.stringify(this.plan));
+    const raw = new (wasm().Query)(JSON.stringify(this.plan.node));
     try {
       // 公開型に Wasm の値の型を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
       /* biome-ignore-start lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
@@ -586,15 +511,3 @@ HttpSpatialIdMap.prototype.query = function <V extends SpatialIdValue>(
 ) {
   return Query.from(this);
 };
-
-/**
- * 減衰の演算のオプション。
- *
- * @inline
- */
-interface FalloffOptions {
-  /** 値の減らし方。既定は `linear`。 */
-  pattern?: FalloffPattern;
-  /** 広げる向き。`upper` は座標の大きい側、`lower` は小さい側。省くと両側に広げる。 */
-  direction?: "upper" | "lower";
-}
