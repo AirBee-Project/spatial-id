@@ -1,6 +1,6 @@
 use super::core::{FlexTreeCore, IntoIter, Iter};
 use crate::collection::SpatialIdIter;
-use crate::{AllowedIntervals, FlexId, IntoSpatialIds, RangeId, SingleId, SpatialId, ZoomLevel};
+use crate::{AllowedIntervals, FlexId, IntoSpatialIds, RangeId, SpatialId, ZoomLevel};
 use core::iter::{FusedIterator, Map};
 pub(crate) mod convert;
 pub(crate) mod impls;
@@ -155,48 +155,6 @@ impl SpatialIdSet {
     /// キャッシュを持たず、全ての[FlexId]を走査する（O(n)）。
     pub fn max_zoomlevel(&self) -> Option<ZoomLevel> {
         self.inner.max_zoomlevel()
-    }
-
-    /// 時間方向に結合した [`RangeId`] として読み出す。**ズームレベルは変えない**。
-    ///
-    /// `allowed_intervals` が [`None`] なら、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1区間になる。
-    /// [`AllowedIntervals`] を渡すと、その候補のうち**区間を割り切る最も粗いもの**で表す
-    /// （＝候補の中で区間数が最小）。[`AllowedIntervals`] は必ず全区間を表せる候補を含むので失敗しない。
-    ///
-    /// [`iter`](Self::iter) が返す生の [`FlexId`] は時間軸が `TimeSegment` に分解されたまま
-    /// （`_8/182185424` のような断片）なので、人間が読む用途にはこちらを使う。
-    ///
-    /// ```
-    /// # use spatial_id::collection::mem::SpatialIdSet;
-    /// # use spatial_id::{SingleId, time::{AllowedIntervals, Interval}};
-    /// let mut set = SpatialIdSet::new();
-    /// set.insert(SingleId::new(12, 0, 3638, 1614).unwrap().time_with(Interval::HOUR, 0).unwrap());
-    /// set.insert(SingleId::new(12, 0, 3638, 1614).unwrap().time_with(Interval::HOUR, 1).unwrap());
-    ///
-    /// // 既定（gcd）では 2 時間ぶんが「7200 秒 × 1 区間」になる。
-    /// assert_eq!(set.reconstructed_time_ranges(None).next().unwrap().to_string(), "12/0/3638/1614_7200/0");
-    ///
-    /// // 暦の単位に正規化すると「3600 秒 × 2 区間」になる。
-    /// let got = set.reconstructed_time_ranges(Some(AllowedIntervals::calendar())).next().unwrap();
-    /// assert_eq!(got.to_string(), "12/0/3638/1614_3600/0:1");
-    /// ```
-    pub fn reconstructed_time_ranges<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = RangeId> + 'a {
-        self.inner
-            .reconstructed_time_ranges(allowed_intervals)
-            .map(|(range_id, _)| range_id)
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、集合全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub fn flat_single_ids<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = SingleId> + 'a {
-        self.inner
-            .flat_single_ids(allowed_intervals)
-            .map(|(single_id, _)| single_id)
     }
 
     /// [SpatialIdSet] 内部の空間IDをすべて削除する。

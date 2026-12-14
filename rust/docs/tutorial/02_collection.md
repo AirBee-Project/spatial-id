@@ -4,8 +4,7 @@
 
 `insert` は [`SpatialId`](crate::SpatialId) を実装した型を受け取るので、`SingleId` と `RangeId` を混ぜて入れられる。
 
-中身を確かめるには `flat_single_ids` を使う。集合を `SingleId` に展開して返す。
-引数は時間の絞り込みで、`None` なら全時間を対象にする。
+中身を確かめるには `iter().single_ids()` を使う。集合を `SingleId` に展開して返す。
 
 ```rust
 # fn main() -> Result<(), spatial_id::Error> {
@@ -16,7 +15,7 @@ let mut set = SpatialIdSet::new();
 set.insert(SingleId::new(20, 9, 931389, 412900)?);
 set.insert(RangeId::new(20, 9, [931390, 931391], 412900)?);
 
-for id in set.flat_single_ids(None) {
+for id in set.iter().single_ids() {
     println!("{id},");
 }
 # Ok(())
@@ -95,7 +94,7 @@ for removed in set.remove(target) {
 }
 
 // 931391 だけが残る
-for rest in set.flat_single_ids(None) {
+for rest in set.iter().single_ids() {
     println!("{rest},");
 }
 # Ok(())
@@ -125,7 +124,7 @@ let mut b = SpatialIdSet::new();
 b.insert(RangeId::new(20, 9, 931389, [412899, 412901])?);
 
 let print_ids = |s: SpatialIdSet| {
-    for id in s.flat_single_ids(None) {
+    for id in s.iter().single_ids() {
         println!("{id},");
     }
 };
@@ -181,7 +180,7 @@ map.insert(SingleId::new(20, 9, 931390, 412900)?, 80);
 map.upsert(SingleId::new(20, 9, 931389, 412900)?, 99); // 値があるので変わらない
 map.upsert(SingleId::new(20, 9, 931391, 412900)?, 80); // 新しく入る
 
-for (id, v) in map.flat_single_ids(None) {
+for (id, v) in map.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -258,7 +257,7 @@ for (range, v) in map.remove(SingleId::new(20, 9, 931390, 412900)?) {
 }
 println!();
 
-for (id, v) in map.flat_single_ids(None) {
+for (id, v) in map.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -270,6 +269,68 @@ for (id, v) in map.flat_single_ids(None) {
 
 (20/9/931389/412900, 30),
 (20/9/931391/412900, 80),
+```
+
+## 時間を持つ空間IDを読み出す
+
+時空間ID は、内部では2の冪乗の秒数の区間に分けて持つ。
+そのため `iter` は、1時間ぶんの ID を入れても `_8/...` や `_2048/...` のような断片に分けて返す。
+
+`iter().time_interval(allowed)` は、空間の形と値が同じで時間方向に隣り合う要素を最長まで結合して返す。
+`{i}` には、`allowed` の候補のうち区間を割り切る最も粗い単位を使う。
+暦の単位（日・時・分・秒）で読むなら [`AllowedIntervals::calendar`](crate::time::AllowedIntervals::calendar) を渡す。
+全件を集めずに、読んだ分だけ結合を進める。
+
+```rust
+# fn main() -> Result<(), spatial_id::Error> {
+use spatial_id::collection::mem::SpatialIdMap;
+use spatial_id::time::{AllowedIntervals, Interval};
+use spatial_id::SingleId;
+
+let base = SingleId::new(20, 9, 931389, 412900)?;
+let mut map: SpatialIdMap<u32> = SpatialIdMap::new();
+map.insert(base.time_with(Interval::HOUR, 491666)?, 30);
+map.insert(base.time_with(Interval::HOUR, 491667)?, 30);
+map.insert(base.time_with(Interval::HOUR, 491668)?, 80);
+
+println!("{}", map.iter().count());
+for (range, v) in map.iter().time_interval(AllowedIntervals::calendar()) {
+    println!("({range}, {v}),");
+}
+# Ok(())
+# }
+```
+
+```console
+17
+(20/9/931389/412900_3600/491666:491667, 30),
+(20/9/931389/412900_3600/491668, 80),
+```
+
+`single_ids` を続けると、各区間を `{i}` の単位ごとの `SingleId` に展開する。
+空間のズームレベルをそろえるには `single_ids_at_zoom(z)` を使う。`z` には数値も `max_zoomlevel()` の値も渡せる。`z` より細かい要素に来ると、そこで `Err` を返して終わる。
+
+```rust
+# fn main() -> Result<(), spatial_id::Error> {
+# use spatial_id::collection::mem::SpatialIdMap;
+# use spatial_id::time::{AllowedIntervals, Interval};
+# use spatial_id::SingleId;
+# let base = SingleId::new(20, 9, 931389, 412900)?;
+# let mut map: SpatialIdMap<u32> = SpatialIdMap::new();
+# map.insert(base.time_with(Interval::HOUR, 491666)?, 30);
+# map.insert(base.time_with(Interval::HOUR, 491667)?, 30);
+# map.insert(base.time_with(Interval::HOUR, 491668)?, 80);
+for (id, v) in map.iter().time_interval(AllowedIntervals::calendar()).single_ids() {
+    println!("({id}, {v}),");
+}
+# Ok(())
+# }
+```
+
+```console
+(20/9/931389/412900_3600/491666, 30),
+(20/9/931389/412900_3600/491667, 30),
+(20/9/931389/412900_3600/491668, 80),
 ```
 
 # JSON への保存と復元
@@ -289,7 +350,7 @@ map.insert(SingleId::new(20, 9, 931391, 412900)?, 80);
 let json = serde_json::to_string(&map)?;
 let restored: SpatialIdMap<u32> = serde_json::from_str(&json)?;
 
-for (id, v) in restored.flat_single_ids(None) {
+for (id, v) in restored.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())

@@ -7,7 +7,7 @@ use crate::collection::json::{deserialize_without_values, serialize_without_valu
 impl Serialize for SpatialIdSet {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serialize_without_values(
-            self.reconstructed_time_ranges(Some(&AllowedIntervals::default())),
+            self.iter().time_interval(AllowedIntervals::calendar()),
             serializer,
         )
     }

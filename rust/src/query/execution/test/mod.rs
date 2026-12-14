@@ -16,7 +16,7 @@ fn extrude_f_same_xy_diff_f_resolves_via_policy() {
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
 
-    for (_, v) in out.flat_single_ids(None) {
+    for (_, v) in out.iter().single_ids() {
         assert_eq!(*v, 20, "Max(10,20)は全出力要素で20になるはず");
     }
 }
@@ -74,9 +74,16 @@ fn extrude_result_is_deterministic_across_runs() {
     ] {
         let a = run(subset.clone());
         let b = run(subset.clone());
+        let singles = |map: &SpatialIdMap<u32>| -> alloc::vec::Vec<(SingleId, u32)> {
+            map.iter()
+                .single_ids_at_zoom(map.max_zoomlevel().unwrap())
+                .map(|item| item.map(|(id, v)| (id, *v)))
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
         assert_eq!(
-            a.flat_single_ids(None).collect::<alloc::vec::Vec<_>>(),
-            b.flat_single_ids(None).collect::<alloc::vec::Vec<_>>(),
+            singles(&a),
+            singles(&b),
             "{label}: 同一入力なのに結果が毎回変わる（非決定性あり）",
         );
     }

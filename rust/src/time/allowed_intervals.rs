@@ -70,22 +70,12 @@ impl AllowedIntervals {
     /// `{`[`WHOLE`](Interval::WHOLE)`,` [`DAY`](Interval::DAY)`,` [`HOUR`](Interval::HOUR)`,`
     /// [`MINUTE`](Interval::MINUTE)`,` [`SECOND`](Interval::SECOND)`}`。
     ///
-    /// # なぜ `&'static` を返すのか
-    ///
-    /// 読み出し API（[`crate::SpatialIdSet::reconstructed_time_ranges`] など）へ
-    /// **一時値のまま直接渡せる**ようにするためである。所有値を返していた頃は
-    ///
-    /// ```text
-    /// let ids = set.reconstructed_time_ranges(Some(&AllowedIntervals::calendar()));  // 一時値のライフタイムが文末で切れる
-    /// ```
-    ///
-    /// が書けず、コレクションごとに `range_ids_calendar()` のような専用メソッドを追加して
-    /// 内側で `collect` する必要があった（＝遅延評価が失われていた）。
+    /// `&'static` を返すので、`time_interval` へ一時値のまま渡しても、戻り値のイテレーターを変数に束縛できる。
     ///
     /// ```
     /// # use spatial_id::time::{AllowedIntervals, Interval};
     /// let intervals = AllowedIntervals::calendar();
-    /// // 2時間ぶんは「1時間 × 2区間」として表される（`gcd` なら `7200秒 × 1区間`）。
+    /// // 2時間ぶんは「1時間 × 2区間」として表される。
     /// assert_eq!(intervals.coarsest_dividing(0, 7200), Interval::HOUR);
     /// // 暦で割り切れない区間は秒単位で表される。
     /// assert_eq!(intervals.coarsest_dividing(30, 90), Interval::SECOND);
@@ -222,11 +212,11 @@ mod tests {
 ///
 /// 単位の選択ロジックそのものは上の `tests` が押さえているので、ここでは
 /// 「`SpatialIdSet` / `SpatialIdMap` から同じ形で使えること」と
-/// 「暦の正規化が既定（`gcd`）と実際に違う結果になること」を固定する。
+/// 読み出しで渡した候補集合のとおりに `{i}` が選ばれることを固定する。
 #[cfg(test)]
 mod collection_api {
     use crate::{AllowedIntervals, Interval, SingleId, SpatialId, SpatialIdMap, SpatialIdSet};
-    use alloc::string::ToString;
+    use alloc::string::{String, ToString};
     use alloc::vec::Vec;
 
     /// 同じFlexIdの隣り合う2時間ぶん。値は同じなので結合される。
@@ -238,83 +228,61 @@ mod collection_api {
         ]
     }
 
-    #[test]
-    fn set_reads_back_with_calendar_units() {
+    fn set_of(ids: impl IntoIterator<Item = SingleId>) -> SpatialIdSet {
         let mut set = SpatialIdSet::new();
-        for id in two_hours() {
+        for id in ids {
             set.insert(id);
         }
+        set
+    }
 
-        // 既定は gcd なので「7200 秒 × 1 区間」。
-        let natural: Vec<_> = set
-            .reconstructed_time_ranges(None)
+    fn labels(set: &SpatialIdSet, allowed: &AllowedIntervals) -> Vec<String> {
+        set.iter()
+            .time_interval(allowed)
             .map(|r| r.to_string())
-            .collect();
-        assert_eq!(natural, ["12/0/3638/1614_7200/0"]);
+            .collect()
+    }
 
-        // 暦に正規化すると「3600 秒 × 2 区間」。
-        let calendar: Vec<_> = set
-            .reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
-            .map(|r| r.to_string())
-            .collect();
-        assert_eq!(calendar, ["12/0/3638/1614_3600/0:1"]);
+    #[test]
+    fn set_reads_back_with_the_given_units() {
+        let set = set_of(two_hours());
 
-        // 秒区間はどの表現でも変わらない。
         assert_eq!(
-            set.reconstructed_time_ranges(None)
-                .next()
-                .unwrap()
-                .seconds_range(),
-            set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
-                .next()
-                .unwrap()
-                .seconds_range()
+            labels(&set, AllowedIntervals::calendar()),
+            ["12/0/3638/1614_3600/0:1"]
+        );
+        let two_hour = AllowedIntervals::new([Interval::new(7200).unwrap()]);
+        assert_eq!(labels(&set, &two_hour), ["12/0/3638/1614_7200/0"]);
+        // 候補が WHOLE と SECOND だけなら秒で表す。
+        assert_eq!(
+            labels(&set, &AllowedIntervals::new([])),
+            ["12/0/3638/1614_1/0:7199"]
         );
     }
 
-    /// `AllowedIntervals::calendar()` は `&'static` なので、一時値のまま渡しても
-    /// 戻り値のイテレータを束縛できる（所有値を返していた頃は書けなかった形）。
+    /// `AllowedIntervals::calendar()` は `&'static` なので、一時値のまま渡しても戻り値のイテレーターを束縛できる。
     #[test]
     fn calendar_can_be_passed_inline_and_the_iterator_outlives_it() {
-        let mut set = SpatialIdSet::new();
-        for id in two_hours() {
-            set.insert(id);
-        }
+        let set = set_of(two_hours());
 
-        let iter = set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()));
+        let iter = set.iter().time_interval(AllowedIntervals::calendar());
         let got: Vec<_> = iter.map(|r| r.to_string()).collect();
         assert_eq!(got, ["12/0/3638/1614_3600/0:1"]);
 
-        // 一時値の候補集合でも同じ（`intervals` は `&self` とライフタイムを共有しない）。
         let intervals = AllowedIntervals::new([Interval::MINUTE]);
-        let iter = set.reconstructed_time_ranges(Some(&intervals));
+        let iter = set.iter().time_interval(&intervals);
         assert_eq!(iter.count(), 1);
     }
 
-    /// 時間を持たない木では、候補集合を渡しても遅延イテレータのまま返る。
-    ///
-    /// 候補集合を一時値として渡せなかった頃は、公開側で `collect::<Vec<_>>()` して
-    /// 借用を切っていたため、時間を持たない木でも全葉が先行して積まれていた。
-    /// `Vec::into_iter` は要素数を正確に申告するので、`size_hint` の下限が `0` のままで
-    /// あることを見れば `collect` の再導入を検出できる。
+    /// 先頭を読むだけなら、後ろの要素を読まずに返る。
     #[test]
-    fn reading_a_time_free_tree_does_not_materialise() {
-        let mut set = SpatialIdSet::new();
-        for x in 0..32u32 {
-            set.insert(SingleId::new(20, 0, x * 2, 0).unwrap());
-        }
+    fn time_interval_is_lazy() {
+        let set = set_of((0..32u32).map(|x| SingleId::new(20, 0, x * 2, 0).unwrap()));
         assert_eq!(set.count(), 32);
 
-        for hint in [
-            set.reconstructed_time_ranges(None).size_hint(),
-            set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
-                .size_hint(),
-            set.flat_single_ids(None).size_hint(),
-            set.flat_single_ids(Some(AllowedIntervals::calendar()))
-                .size_hint(),
-        ] {
-            assert_eq!(hint, (0, None), "先行して全件を積んでいる");
-        }
+        let mut iter = set.iter().time_interval(AllowedIntervals::calendar());
+        assert!(iter.next().is_some());
+        assert_eq!(iter.size_hint(), (0, None), "先に全件を積んでいる");
     }
 
     #[test]
@@ -325,29 +293,57 @@ mod collection_api {
         }
 
         let got: Vec<_> = table
-            .reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_interval(AllowedIntervals::calendar())
             .map(|(r, v)| (r.to_string(), *v))
             .collect();
         assert_eq!(got, [("12/0/3638/1614_3600/0:1".into(), 7u32)]);
     }
 
-    /// `flat_single_ids` 側でも単位を選べる。暦にすると2区間なので2件へ展開される。
+    /// `single_ids` は選んだ単位の区間ごとに展開する。
     #[test]
-    fn flat_single_ids_honours_the_unit() {
-        let mut set = SpatialIdSet::new();
-        for id in two_hours() {
-            set.insert(id);
-        }
+    fn single_ids_honours_the_unit() {
+        let set = set_of(two_hours());
 
-        // 既定（gcd, 7200秒 × 1区間）は1件。
-        assert_eq!(set.flat_single_ids(None).count(), 1);
+        let two_hour = AllowedIntervals::new([Interval::new(7200).unwrap()]);
+        assert_eq!(set.iter().time_interval(&two_hour).single_ids().count(), 1);
 
-        // 暦（3600秒 × 2区間）は2件へ展開される。
         let calendar: Vec<_> = set
-            .flat_single_ids(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_interval(AllowedIntervals::calendar())
+            .single_ids()
             .map(|s| s.to_string())
             .collect();
         assert_eq!(calendar, ["12/0/3638/1614_3600/0", "12/0/3638/1614_3600/1"]);
+    }
+
+    /// `single_ids_at_zoom` は空間を細かいズームへ展開し、それより細かい要素に来たら Err を返して終わる。
+    #[test]
+    fn single_ids_at_zoom_expands_or_rejects() {
+        let set = set_of(two_hours());
+
+        let got: Vec<_> = set
+            .iter()
+            .time_interval(AllowedIntervals::calendar())
+            .single_ids_at_zoom(13)
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(got.len(), 8 * 2);
+        assert!(got.iter().all(|s: &SingleId| s.z() == 13));
+
+        let mut mixed = SpatialIdSet::new();
+        mixed.insert(SingleId::new(11, 0, 0, 0).unwrap());
+        mixed.insert(SingleId::new(12, 0, 3638, 1614).unwrap());
+        mixed.insert(SingleId::new(11, 0, 2047, 2047).unwrap());
+        let got: Vec<_> = mixed.iter().single_ids_at_zoom(11).collect();
+        assert_eq!(got.len(), 2);
+        assert!(got[0].is_ok());
+        assert!(got[1].is_err());
+
+        let empty = SpatialIdSet::new();
+        let mut out_of_range = empty.iter().single_ids_at_zoom(99);
+        assert!(out_of_range.next().unwrap().is_err());
+        assert!(out_of_range.next().is_none());
     }
 
     /// 時間を持たない ID は、候補集合を渡しても全時間のまま。
@@ -356,41 +352,31 @@ mod collection_api {
     /// `_1/0:34359738367`（343億区間）になってしまう。
     #[test]
     fn whole_time_ids_are_untouched() {
-        let mut set = SpatialIdSet::new();
-        set.insert(SingleId::new(12, 0, 3638, 1614).unwrap());
+        let set = set_of([SingleId::new(12, 0, 3638, 1614).unwrap()]);
 
-        for got in [
-            set.reconstructed_time_ranges(None).next().unwrap(),
-            set.reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
-                .next()
-                .unwrap(),
-        ] {
+        for allowed in [&AllowedIntervals::new([]), AllowedIntervals::calendar()] {
+            let got = set.iter().time_interval(allowed).next().unwrap();
             assert_eq!(got.i(), Interval::WHOLE);
             assert_eq!(got.t(), [0, 0]);
             assert_eq!(got.to_string(), "12/0/3638/1614");
         }
     }
 
-    /// 仕様書の例（1800秒）は、既定ならそのまま復元され、暦に正規化すると分（60秒）単位になる。
+    /// 仕様書の例（1800秒）は、1800 を候補に入れればそのまま復元され、暦に正規化すると分（60秒）単位になる。
     #[test]
     fn spec_example_under_each_policy() {
         let original = SingleId::new(12, 0, 3638, 1614)
             .unwrap()
             .time_with(1800, 809712)
             .unwrap();
-        let mut set = SpatialIdSet::new();
-        set.insert(original);
+        let set = set_of([original]);
 
-        assert_eq!(
-            set.reconstructed_time_ranges(None)
-                .next()
-                .unwrap()
-                .to_string(),
-            "12/0/3638/1614_1800/809712"
-        );
+        let half_hour = AllowedIntervals::new([Interval::new(1800).unwrap()]);
+        assert_eq!(labels(&set, &half_hour), ["12/0/3638/1614_1800/809712"]);
         // 1800 は暦の候補に無いので、割り切れる最も粗い候補＝分になる。
         let calendar = set
-            .reconstructed_time_ranges(Some(AllowedIntervals::calendar()))
+            .iter()
+            .time_interval(AllowedIntervals::calendar())
             .next()
             .unwrap();
         assert_eq!(calendar.i(), Interval::MINUTE);
