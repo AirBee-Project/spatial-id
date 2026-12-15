@@ -38,7 +38,7 @@ impl CoverSingleIds for Sphere {
         let center_ecef: Ecef = (center).into();
 
         // 球の8頂点 -> 探索範囲推定
-        let mut corners = Vec::with_capacity(8);
+        let mut corners = Vec::with_capacity(9);
         for &sx in &[1.0, -1.0] {
             for &sy in &[1.0, -1.0] {
                 for &sz in &[1.0, -1.0] {
@@ -52,6 +52,9 @@ impl CoverSingleIds for Sphere {
                 }
             }
         }
+        // ECEF から座標への変換には高度で数 µm の誤差がある。半径がそれより小さく中心が境界上にあると、
+        // 8頂点がすべて境界の片側に寄り、中心が属する空間IDが探索範囲から外れるため、必ず含める。
+        corners.push(center.single_id(z)?);
 
         let x_min = corners.iter().map(|v| v.x()).min().unwrap();
         let x_max = corners.iter().map(|v| v.x()).max().unwrap();
