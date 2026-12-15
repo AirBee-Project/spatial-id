@@ -98,4 +98,37 @@ mod validation {
             );
         }
     }
+
+    /// 中心線の点が空の場合は弾き、1 点以上なら受け付ける
+    #[test]
+    fn rejects_empty_points() {
+        assert_eq!(
+            Tube::new(vec![], 5.0).unwrap_err(),
+            Error::Geometry(GeometryError::TubeTooFewPoints { count: 0 })
+        );
+        let p = Coordinate::new(35.681, 139.766, 10.0).unwrap();
+        assert!(Tube::new(vec![p], 5.0).is_ok());
+    }
+
+    /// 1 点だけのチューブは、その点を中心とする球と同じ空間IDを返す
+    #[test]
+    fn single_point_tube_matches_sphere() {
+        use crate::{CoverSingleIds, Sphere};
+        use hashbrown::HashSet;
+
+        let p = Coordinate::new(35.681, 139.766, 10.0).unwrap();
+        for z in [18u8, 25] {
+            let tube: HashSet<_> = Tube::new(vec![p], 5.0)
+                .unwrap()
+                .cover_single_ids(z)
+                .unwrap()
+                .collect();
+            let sphere: HashSet<_> = Sphere::new(p, 5.0)
+                .unwrap()
+                .cover_single_ids(z)
+                .unwrap()
+                .collect();
+            assert_eq!(tube, sphere, "z={z}");
+        }
+    }
 }

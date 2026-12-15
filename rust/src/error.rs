@@ -118,6 +118,9 @@ pub enum GeometryError {
     /// Polygon のリングが自己交差していることを示す。
     PolygonSelfIntersecting,
 
+    /// Tube の中心線を構成する点が 1 つもないことを示す。
+    TubeTooFewPoints { count: usize },
+
     /// GeoJSON の Polygon の穴が外周の内側に収まっていないことを示す。`index` は内周リングの位置（0 始まり）。
     HoleOutsideExterior { index: usize },
 
@@ -319,6 +322,9 @@ impl fmt::Display for GeometryError {
                     "Position has {} elements, but at least 2 (longitude, latitude) are required",
                     len
                 )
+            }
+            GeometryError::TubeTooFewPoints { count } => {
+                write!(f, "Tube requires at least 1 point, got {}", count)
             }
             GeometryError::PolygonTooFewVertices { count } => {
                 write!(
