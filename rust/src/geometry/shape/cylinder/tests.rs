@@ -124,8 +124,9 @@ mod cover_single_ids {
     fn os_rounding_boundary_cylinder_at_z18() {
         let start = Coordinate::new(35.681, 139.766, 0.0).unwrap();
         let end = Coordinate::new(35.681, 139.766, 12.0).unwrap();
-        // 微細な半径を設定し、三角関数の結果がそのまま境界となるようにする
-        let cylinder = Cylinder::new(start, end, 0.000_000_1).unwrap();
+        // 微細な半径を設定し、三角関数の結果がそのまま境界となるようにする。
+        // 半径が Epsilon::DEFAULT（1µm）未満だと線分として扱われ近似曲面を通らないため、1µm とする。
+        let cylinder = Cylinder::new(start, end, 0.000_001).unwrap();
         insta::assert_debug_snapshot!(sorted_ids(&cylinder, 18));
     }
 }
