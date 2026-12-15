@@ -109,7 +109,8 @@ pub enum GeometryError {
     FractionalYOutOfRange { z: u8, y: f64 },
 
     ///存在しない標準地域メッシュが挿入されたことを示す
-    RegionmeshNotExist { index: u32 },
+    #[cfg(feature = "unstable")]
+    RegionmeshNotExist { index: u64 },
 
     /// GeoJSON の Position の要素数が足りないことを示す。経度と緯度の 2 要素が必要。
     PositionTooShort { len: usize },
@@ -316,8 +317,9 @@ impl fmt::Display for GeometryError {
                     y, z
                 )
             }
+            #[cfg(feature = "unstable")]
             GeometryError::RegionmeshNotExist { index } => {
-                write!(f, "Regiomesh '{}' does not exist", index)
+                write!(f, "Regionmesh '{}' does not exist", index)
             }
             GeometryError::PositionTooShort { len } => {
                 write!(
