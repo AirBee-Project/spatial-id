@@ -82,6 +82,42 @@ mod cover_single_ids {
         }
     }
 
+    /// 半径が 0 またはほぼ 0 の円柱は中心線の線分として扱われ、[`crate::Line`] と同じ空間IDを返す
+    #[test]
+    fn thin_cylinder_matches_line() {
+        use crate::{CoverRangeIds, Line, ZoomLevel};
+        use hashbrown::HashSet;
+
+        let start = Coordinate::new(35.681236, 139.767125, 10.5).unwrap();
+        let ends = [
+            Coordinate::new(35.681236, 139.767125, 42.5).unwrap(),
+            Coordinate::new(35.6815, 139.7675, 20.5).unwrap(),
+            // 高さも 0 の場合は点になる
+            start,
+        ];
+        for radius in [0.0, 1e-9, 5e-7] {
+            for end in ends {
+                let cylinder = Cylinder::new(start, end, radius).unwrap();
+                for z in [18u8, 25] {
+                    let expected: HashSet<_> = Line::new([start, end])
+                        .cover_single_ids(z)
+                        .unwrap()
+                        .collect();
+                    let single: HashSet<_> = cylinder.cover_single_ids(z).unwrap().collect();
+                    let range: HashSet<_> = cylinder
+                        .cover_range_ids(z)
+                        .unwrap()
+                        .flat_map(|id| id.single_ids().collect::<Vec<_>>())
+                        .collect();
+                    assert_eq!(single, expected, "z={z}, radius={radius}, end={end:?}");
+                    assert_eq!(range, expected, "z={z}, radius={radius}, end={end:?}");
+                    let surfaces = cylinder.rough_surfaces_with_z(ZoomLevel::new(z).unwrap());
+                    assert_eq!(surfaces.count(), 0, "z={z}, radius={radius}, end={end:?}");
+                }
+            }
+        }
+    }
+
     /// cos, sinによる近似曲面の計算で、境界スレスレにある `SingleId` を拾うか拾わないかがOSの標準ライブラリ（libm等）の実装によって揺れるケース。
     #[ignore]
     #[test]
@@ -91,5 +127,28 @@ mod cover_single_ids {
         // 微細な半径を設定し、三角関数の結果がそのまま境界となるようにする
         let cylinder = Cylinder::new(start, end, 0.000_000_1).unwrap();
         insta::assert_debug_snapshot!(sorted_ids(&cylinder, 18));
+    }
+}
+
+mod validation {
+    use crate::{Coordinate, Cylinder, Error, GeometryError};
+
+    /// 半径は 0 を含む非負の値を受け付け、負の値と NaN は弾く
+    #[test]
+    fn accepts_non_negative_radius() {
+        let start = Coordinate::new(35.681, 139.766, 0.0).unwrap();
+        let end = Coordinate::new(35.681, 139.766, 32.0).unwrap();
+        for radius in [0.0, -0.0, 1e-9, 5.0] {
+            assert!(Cylinder::new(start, end, radius).is_ok(), "radius={radius}");
+        }
+        for radius in [-1e-9, -5.0, f64::NAN] {
+            assert!(
+                matches!(
+                    Cylinder::new(start, end, radius),
+                    Err(Error::Geometry(GeometryError::RadiusNegative { .. }))
+                ),
+                "radius={radius}"
+            );
+        }
     }
 }

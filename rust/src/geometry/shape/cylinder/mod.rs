@@ -25,8 +25,14 @@ pub struct Cylinder {
 }
 
 impl Cylinder {
+    /// 中心線の両端と半径（メートル）から [Cylinder] を作成する。
+    ///
+    /// 半径は 0 も受け付ける。半径が 0 またはほぼ 0 の場合は、中心線の線分として扱われる。
+    ///
+    /// # エラー
+    /// - 半径が負または `NaN` の場合は [`GeometryError::RadiusNegative`] を返す。
     pub fn new(start: Coordinate, end: Coordinate, radius_m: f64) -> Result<Self, Error> {
-        if radius_m > 0.0 {
+        if radius_m >= 0.0 {
             Ok(Cylinder {
                 start,
                 end,
@@ -50,6 +56,13 @@ impl Cylinder {
     /// 半径（メートル）を返す。
     pub fn radius_m(&self) -> f64 {
         self.radius_m
+    }
+
+    /// 半径が許容誤差（[`Epsilon::DEFAULT`]）未満で、[Cylinder]を中心線の線分とみなすかを返す。
+    ///
+    /// このとき円周上の頂点が座標上で一致し、面の [Polygon] が作れない。
+    pub(crate) fn is_thin(&self) -> bool {
+        self.radius_m < Epsilon::DEFAULT.as_meters()
     }
 
     /// 中心線の長さが許容誤差（[`Epsilon::DEFAULT`]）未満で、[Cylinder]を円盤とみなすかを返す。
@@ -161,10 +174,14 @@ impl Cylinder {
     /// [Cylinder]を近似した立体の表面を、ズームレベルを指定してに[Polygon]として返す関数
     ///
     /// 高さが 0 またはほぼ 0 の場合は、円盤を表す [Polygon] を1つだけ返す。
+    /// 半径が 0 またはほぼ 0 の場合は、面を持たないため何も返さない。
     pub fn rough_surfaces_with_z(&self, z: ZoomLevel) -> impl Iterator<Item = Polygon> {
         let divide_num = DIVIDE_NUM.max(
             (self.radius_m * PI / (libm::pow(2.0, (25 - u8::from(z) as i16) as f64) * 3.0)) as u32,
         );
+        if self.is_thin() {
+            return Vec::new().into_iter();
+        }
         if self.is_flat() {
             return alloc::vec![self.rough_disk(divide_num)].into_iter();
         }
