@@ -3,7 +3,7 @@
 //! 空間IDの集合は、値を持たない [`SpatialIdMap<()>`] として扱う。
 
 use crate::collection::format::{
-    DiskValue, EncodedValue, Leaves, MetaPage, Page, PageCache, PageId, ValueCodec, ValueType,
+    DiskValue, EncodedValue, Leaves, MetaPage, Page, PageId, ValueCodec, ValueType,
 };
 use crate::collection::time_interval::Coalescer;
 use crate::collection::{SpatialIdIter, SpatialIdStream};
@@ -14,10 +14,12 @@ use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::iter;
 use core::{fmt, marker::PhantomData, ops::Range};
 use futures_util::Stream;
-use futures_util::future::try_join_all;
+use pages::Pages;
 use reqwest::header::{ETAG, HeaderValue, IF_MATCH, RANGE};
 use reqwest::{Client, IntoUrl, StatusCode, Url};
-use std::{collections::HashMap, sync::Mutex, sync::OnceLock, sync::PoisonError};
+use std::sync::OnceLock;
+
+mod pages;
 
 /// HTTP で読む、disk 形式の空間IDごとに値を持つマップ。
 pub struct SpatialIdMap<V> {
@@ -26,8 +28,8 @@ pub struct SpatialIdMap<V> {
     /// 開いたときのファイルの `ETag`。読むたびに `If-Match` で送り、置き換えに気づけるようにする。
     etag: Option<HeaderValue>,
     roots: [Option<PageId>; 2],
-    /// 読んだページ。中身は [`etag`](Self::etag) の版に固定されるので、無効化せずに使い回す。
-    cache: Mutex<PageCache>,
+    /// 読んだページと、読んでいる途中のページ。中身は [`etag`](Self::etag) の版に固定されるので、無効化せずに使い回す。
+    pages: Pages,
     /// 値とファイルに記録するバイト列との変換。
     codec: ValueCodec,
     value: PhantomData<fn() -> V>,
@@ -90,10 +92,10 @@ impl<V: DiskValue> SpatialIdMap<V> {
         let url = url.into_url()?;
         let response = client
             .get(url.clone())
-            .header(RANGE, Self::range_header(0..PageId::FIRST_NODE.0))
+            .header(RANGE, range_header(0..PageId::FIRST_NODE.0))
             .send()
             .await?;
-        Self::check_status(response.status())?;
+        check_status(response.status())?;
         // `W/` 付きの ETag は If-Match の比較で一致しないので、送ると常に 412 になる
         let etag = response
             .headers()
@@ -123,7 +125,7 @@ impl<V: DiskValue> SpatialIdMap<V> {
             url,
             etag,
             roots,
-            cache: Mutex::default(),
+            pages: Pages::default(),
             codec,
             value: PhantomData,
         })
@@ -235,101 +237,78 @@ impl<V: DiskValue> SpatialIdMap<V> {
     /// `ids` が示すページを、`ids` の順に読み出す。
     ///
     /// 近いページを 1 つの Range にまとめ、離れた Range は並行に読む。
+    /// ほかの読み出しが読んでいる途中のページは、新たに求めずにその結果を待つ。
     async fn read_pages(&self, ids: Vec<PageId>) -> Result<Vec<Box<Page>>, StorageError> {
-        let mut pages: HashMap<_, _> = {
-            let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-            ids.iter()
-                .filter_map(|id| Some((*id, cache.get(*id)?)))
-                .collect()
-        };
-        let mut missing: Vec<u64> = ids
-            .iter()
-            .filter(|id| !pages.contains_key(*id))
-            .map(|id| id.0)
-            .collect();
-        missing.sort_unstable();
-        missing.dedup();
-        let fetched = try_join_all(
-            Self::coalesce(&missing)
-                .into_iter()
-                .map(|range| self.fetch(range)),
-        )
-        .await?;
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        for (id, page) in fetched.into_iter().flatten() {
-            cache.insert(id, page.clone());
-            pages.insert(id, page);
-        }
-        ids.iter()
-            .map(|id| pages.get(id).cloned().ok_or(StorageError::Corrupt))
-            .collect()
+        self.pages
+            .read(&ids, Self::MAX_GAP_PAGES, |pages| {
+                fetch(
+                    self.client.clone(),
+                    self.url.clone(),
+                    self.etag.clone(),
+                    pages,
+                )
+            })
+            .await
     }
+}
 
-    /// 昇順の `ids` を、隙間が [`MAX_GAP_PAGES`](Self::MAX_GAP_PAGES) 以下のものどうしでまとめた範囲。
-    fn coalesce(ids: &[u64]) -> Vec<Range<u64>> {
-        let mut ranges: Vec<Range<u64>> = Vec::new();
-        for &id in ids {
-            match ranges.last_mut() {
-                Some(range) if id - range.end <= Self::MAX_GAP_PAGES => range.end = id + 1,
-                _ => ranges.push(id..id + 1),
-            }
-        }
-        ranges
+/// `pages` の範囲のページを 1 回のリクエストで読む。ファイルの末尾で途切れた分はゼロのページになり、
+/// 辿るとチェックサムが合わずに [`StorageError::Corrupt`] になる。
+///
+/// ほかの読み出しと結果を共有できるよう、マップを借りずに読む。
+async fn fetch(
+    client: Client,
+    url: Url,
+    etag: Option<HeaderValue>,
+    pages: Range<u64>,
+) -> Result<Vec<(PageId, Box<Page>)>, StorageError> {
+    let mut request = client.get(url).header(RANGE, range_header(pages.clone()));
+    if let Some(etag) = &etag {
+        request = request.header(IF_MATCH, etag);
     }
-
-    /// `pages` の範囲のページを 1 回のリクエストで読む。ファイルの末尾で途切れた分はゼロのページになり、
-    /// 辿るとチェックサムが合わずに [`StorageError::Corrupt`] になる。
-    async fn fetch(&self, pages: Range<u64>) -> Result<Vec<(PageId, Box<Page>)>, StorageError> {
-        let mut request = self
-            .client
-            .get(self.url.clone())
-            .header(RANGE, Self::range_header(pages.clone()));
-        if let Some(etag) = &self.etag {
-            request = request.header(IF_MATCH, etag);
-        }
-        let response = request.send().await?;
-        Self::check_status(response.status())?;
-        // If-Match に従わないサーバーでも、返した ETag が変わっていれば置き換えに気づける
-        if let Some(etag) = &self.etag
-            && response.headers().get(ETAG).is_some_and(|got| got != etag)
-        {
-            return Err(StorageError::Modified);
-        }
-        let skip = match response.status() {
-            // Range に対応しないサーバーはファイル全体を返す
-            StatusCode::OK => usize::try_from(Page::offset(PageId(pages.start)))
-                .map_err(|_| StorageError::Corrupt)?,
-            _ => 0,
-        };
-        let body = response.bytes().await?;
-        let read = body
-            .get(skip..)
-            .unwrap_or_default()
-            .chunks(Page::SIZE)
-            .map(Page::from_bytes)
-            .chain(iter::repeat_with(Page::new));
-        Ok(pages.map(PageId).zip(read).collect())
+    let response = request.send().await?;
+    check_status(response.status())?;
+    // If-Match に従わないサーバーでも、返した ETag が変わっていれば置き換えに気づける
+    if let Some(etag) = &etag
+        && response.headers().get(ETAG).is_some_and(|got| got != etag)
+    {
+        return Err(StorageError::Modified);
     }
-
-    /// `pages` の範囲のページを求める `Range` ヘッダーの値。
-    fn range_header(pages: Range<u64>) -> String {
-        let start = Page::offset(PageId(pages.start));
-        let end = Page::offset(PageId(pages.end)) - 1;
-        format!("bytes={start}-{end}")
-    }
-
-    /// 本文を読める応答か確かめる。
-    fn check_status(status: StatusCode) -> Result<(), StorageError> {
-        match status {
-            StatusCode::OK | StatusCode::PARTIAL_CONTENT => Ok(()),
-            StatusCode::PRECONDITION_FAILED => Err(StorageError::Modified),
-            // 求めたページがすべてファイルの末尾より先にある
-            StatusCode::RANGE_NOT_SATISFIABLE => Err(StorageError::Corrupt),
-            status => Err(StorageError::Http {
-                status: Some(status.as_u16()),
-                message: status.to_string(),
-            }),
+    let skip = match response.status() {
+        // Range に対応しないサーバーはファイル全体を返す
+        StatusCode::OK => {
+            usize::try_from(Page::offset(PageId(pages.start))).map_err(|_| StorageError::Corrupt)?
         }
+        _ => 0,
+    };
+    let body = response.bytes().await?;
+    let read = body
+        .get(skip..)
+        .unwrap_or_default()
+        .chunks(Page::SIZE)
+        .map(Page::from_bytes)
+        .chain(iter::repeat_with(Page::new));
+    Ok(pages.map(PageId).zip(read).collect())
+}
+
+/// `pages` の範囲のページを求める `Range` ヘッダーの値。
+fn range_header(pages: Range<u64>) -> String {
+    let start = Page::offset(PageId(pages.start));
+    let end = Page::offset(PageId(pages.end)) - 1;
+    format!("bytes={start}-{end}")
+}
+
+/// 本文を読める応答か確かめる。
+fn check_status(status: StatusCode) -> Result<(), StorageError> {
+    match status {
+        StatusCode::OK | StatusCode::PARTIAL_CONTENT => Ok(()),
+        StatusCode::PRECONDITION_FAILED => Err(StorageError::Modified),
+        // 求めたページがすべてファイルの末尾より先にある
+        StatusCode::RANGE_NOT_SATISFIABLE => Err(StorageError::Corrupt),
+        status => Err(StorageError::Http {
+            status: Some(status.as_u16()),
+            message: status.to_string(),
+        }),
     }
 }
 
