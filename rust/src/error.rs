@@ -280,7 +280,7 @@ impl fmt::Display for GeometryError {
                 )
             }
             GeometryError::RadiusNegative { radius } => {
-                write!(f, "Radius need to be positive (radius = {}).", radius)
+                write!(f, "Radius need to be non-negative (radius = {}).", radius)
             }
             GeometryError::EpsilonOutOfRange { epsilon } => {
                 write!(
