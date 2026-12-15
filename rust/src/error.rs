@@ -109,7 +109,7 @@ pub enum GeometryError {
     FractionalYOutOfRange { z: u8, y: f64 },
 
     ///存在しない標準地域メッシュが挿入されたことを示す
-    RegionmeshNotExist { index: u32 },
+    RegionmeshNotExist { index: u64 },
 
     /// GeoJSON の Position の要素数が足りないことを示す。経度と緯度の 2 要素が必要。
     PositionTooShort { len: usize },
