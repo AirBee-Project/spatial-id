@@ -17,8 +17,14 @@ pub struct Tube {
 }
 
 impl Tube {
+    /// 中心線を構成する点列と半径（メートル）から [Tube] を作成する。
+    ///
+    /// 半径は 0 も受け付ける。半径が 0 またはほぼ 0 の場合は、中心線の折れ線として扱われる。
+    ///
+    /// # エラー
+    /// - 半径が負または `NaN` の場合は [`GeometryError::RadiusNegative`] を返す。
     pub fn new(points: Vec<Coordinate>, radius_m: f64) -> Result<Self, Error> {
-        if radius_m > 0.0 {
+        if radius_m >= 0.0 {
             Ok(Tube { points, radius_m })
         } else {
             Err(GeometryError::RadiusNegative { radius: radius_m }.into())
