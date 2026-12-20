@@ -1,6 +1,6 @@
 use super::Node;
 use crate::StorageError;
-use crate::collection::format::DiskValue;
+use crate::collection::format::{DiskValue, ValueType};
 use alloc::boxed::Box;
 
 /// Node が持つ、エンコードした [`MAX_LEN`](Self::MAX_LEN) バイト以下の値のバイト列。一致の判定はバイト列で行う。
@@ -11,7 +11,7 @@ impl EncodedValue {
     /// [`DiskValue::encode`] が書くバイト列の最大長。
     pub(crate) const MAX_LEN: usize = 128;
 
-    pub(crate) fn encode<V: DiskValue>(value: &V) -> Result<Self, StorageError> {
+    fn encode<V: DiskValue>(value: &V) -> Result<Self, StorageError> {
         let bytes = value.encode();
         let bytes = bytes.as_ref();
         if bytes.len() > Self::MAX_LEN {
@@ -30,6 +30,103 @@ impl EncodedValue {
     }
 }
 
+#[derive(Debug)]
+struct EnumMap {
+    /// 型の番号からファイルの番号への表。ファイルにないバリアントは [`None`] で、書けない。
+    to_file: Box<[Option<u8>]>,
+    /// [`to_file`](Self::to_file) の逆の表。
+    to_type: Box<[u8]>,
+}
+
+/// 型の値とファイルに記録する [`EncodedValue`] との変換。
+///
+/// 列挙型では、ファイルを作ったときに記録したバリアントの名前の一覧で番号の意味が決まり、一覧はあとで変えない。
+/// 型のバリアントとは名前で対応させるので、型のバリアントの並びはファイルと違ってよく、ファイルにないバリアントがあってもよい。
+#[derive(Debug)]
+pub(crate) struct ValueCodec {
+    /// ファイルに記録された値の型。
+    file_type: ValueType,
+    /// 列挙型のときだけ持つ番号の変換表。
+    enum_map: Option<EnumMap>,
+}
+
+impl ValueCodec {
+    /// 値の型が `found` のファイルを、値の型 `expected` で読み書きする。
+    ///
+    /// 列挙型どうしなら、ファイルのバリアントがすべて `expected` にあれば読み書きできる。`expected` にだけあるバリアントは書けない。
+    /// ほかの値の型は一致しなければならない。読み書きできなければ [`StorageError::ValueTypeMismatch`] を、
+    /// `expected` をファイルに記録できなければ [`StorageError::Incompatible`] を返す。
+    pub(crate) fn new(found: ValueType, expected: &ValueType) -> Result<Self, StorageError> {
+        if !expected.is_recordable() {
+            return Err(StorageError::Incompatible);
+        }
+        let mismatch = |found| StorageError::ValueTypeMismatch {
+            expected: expected.clone(),
+            found,
+        };
+        let (ValueType::Enum(file), ValueType::Enum(names)) = (&found, expected) else {
+            if found != *expected {
+                return Err(mismatch(found));
+            }
+            return Ok(ValueCodec {
+                file_type: found,
+                enum_map: None,
+            });
+        };
+        if !file.iter().all(|name| names.contains(name)) {
+            return Err(mismatch(found));
+        }
+        // file と names はどちらも記録できる一覧なので、番号は u8 に収まる
+        let position = |list: &[_], name| list.iter().position(|n| n == name).map(|i| i as u8);
+        let to_file = names.iter().map(|name| position(file, name)).collect();
+        let to_type = file
+            .iter()
+            .filter_map(|name| position(names, name))
+            .collect();
+        Ok(ValueCodec {
+            file_type: found,
+            enum_map: Some(EnumMap { to_file, to_type }),
+        })
+    }
+
+    /// ファイルに記録された値の型。
+    pub(crate) fn file_type(&self) -> &ValueType {
+        &self.file_type
+    }
+
+    // 表にない番号は、並びが同じでも通さない。u8 で開いたときは型が範囲を確かめないため
+
+    pub(crate) fn encode<V: DiskValue>(&self, value: &V) -> Result<EncodedValue, StorageError> {
+        let encoded = EncodedValue::encode(value)?;
+        let Some(map) = &self.enum_map else {
+            return Ok(encoded);
+        };
+        match encoded.as_bytes() {
+            &[index] => map
+                .to_file
+                .get(usize::from(index))
+                .copied()
+                .flatten()
+                .map(|index| EncodedValue::from_bytes(&[index]))
+                .ok_or(StorageError::Incompatible),
+            _ => Err(StorageError::Incompatible),
+        }
+    }
+
+    pub(crate) fn decode<V: DiskValue>(&self, value: &EncodedValue) -> Result<V, StorageError> {
+        let Some(map) = &self.enum_map else {
+            return V::decode(value.as_bytes());
+        };
+        match value.as_bytes() {
+            &[index] => {
+                let index = map.to_type.get(usize::from(index));
+                V::decode(&[*index.ok_or(StorageError::Corrupt)?])
+            }
+            _ => Err(StorageError::Corrupt),
+        }
+    }
+}
+
 impl Node {
     pub(super) fn decode_value(bytes: &[u8]) -> Result<Self, StorageError> {
         if bytes.len() > EncodedValue::MAX_LEN {
@@ -43,12 +140,79 @@ impl Node {
 mod tests {
     use super::*;
     use crate::collection::format::NodeKind;
+    use alloc::string::ToString;
+
+    fn enum_type(names: &[&str]) -> ValueType {
+        ValueType::Enum(names.iter().map(|name| name.to_string()).collect())
+    }
+
+    /// 並びが同じ列挙型は番号をそのまま使い、一覧の数以上の番号は読み書きしない。
+    #[test]
+    fn codec_keeps_index_and_rejects_out_of_range() {
+        let low_high = enum_type(&["low", "high"]);
+        let codec = ValueCodec::new(low_high.clone(), &low_high).unwrap();
+        assert_eq!(codec.file_type(), &low_high);
+        assert_eq!(codec.encode(&1u8).unwrap().as_bytes(), [1]);
+        assert_eq!(codec.decode::<u8>(&EncodedValue::from_bytes(&[1])), Ok(1));
+        assert_eq!(codec.encode(&2u8), Err(StorageError::Incompatible));
+        assert_eq!(
+            codec.decode::<u8>(&EncodedValue::from_bytes(&[2])),
+            Err(StorageError::Corrupt)
+        );
+    }
+
+    /// 並びが違う列挙型は名前で番号を読み替え、型にだけある名前は書かない。
+    #[test]
+    fn codec_maps_variants_by_name() {
+        let codec = ValueCodec::new(
+            enum_type(&["low", "high"]),
+            &enum_type(&["medium", "high", "low"]),
+        )
+        .unwrap();
+        assert_eq!(codec.file_type(), &enum_type(&["low", "high"]));
+        // 型の 1 番 high はファイルの 1 番、ファイルの 0 番 low は型の 2 番
+        assert_eq!(codec.encode(&1u8).unwrap().as_bytes(), [1]);
+        assert_eq!(codec.decode::<u8>(&EncodedValue::from_bytes(&[0])), Ok(2));
+        // 型の 0 番 medium はファイルにない
+        assert_eq!(codec.encode(&0u8), Err(StorageError::Incompatible));
+    }
+
+    /// ファイルにあって型にない名前があるか、列挙型でない値の型が違えば開けない。
+    #[test]
+    fn codec_rejects_mismatch() {
+        let file = enum_type(&["low", "high"]);
+        let expected = enum_type(&["low"]);
+        assert_eq!(
+            ValueCodec::new(file.clone(), &expected).err(),
+            Some(StorageError::ValueTypeMismatch {
+                expected,
+                found: file
+            })
+        );
+        assert_eq!(
+            ValueCodec::new(ValueType::Uint8, &ValueType::Uint16).err(),
+            Some(StorageError::ValueTypeMismatch {
+                expected: ValueType::Uint16,
+                found: ValueType::Uint8
+            })
+        );
+    }
+
+    /// ファイルに記録できない型では開かない。
+    #[test]
+    fn codec_rejects_unrecordable_expected() {
+        let file = enum_type(&["low"]);
+        assert_eq!(
+            ValueCodec::new(file, &enum_type(&["low", "low"])).err(),
+            Some(StorageError::Incompatible)
+        );
+    }
 
     #[test]
     fn encode_rejects_value_longer_than_max_len() {
-        assert!(EncodedValue::encode(&vec![0u8; EncodedValue::MAX_LEN]).is_ok());
+        assert!(EncodedValue::encode(&"a".repeat(EncodedValue::MAX_LEN)).is_ok());
         assert_eq!(
-            EncodedValue::encode(&vec![0u8; EncodedValue::MAX_LEN + 1]),
+            EncodedValue::encode(&"a".repeat(EncodedValue::MAX_LEN + 1)),
             Err(StorageError::ValueTooLarge)
         );
     }

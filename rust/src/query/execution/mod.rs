@@ -1,20 +1,16 @@
 use super::Query;
 use super::query_iter::{BoxFuture, QueryIter};
-use super::traits::UnaryOperator;
-use crate::query::cancellation::CancellationToken;
-use crate::query::{Node, ReadMode, SafeValue};
-use crate::{Error, QueryError, RangeId};
+use crate::query::{QueryNode, ReadMode, SafeValue};
+use crate::{Error, IntoSpatialIds, RangeId};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use futures_util::{StreamExt, future};
 
 mod output;
-mod targets;
 #[cfg(test)]
 mod test;
 
 pub use output::QueryOutput;
-pub use targets::IntoTargets;
 
 // Queryの検証
 impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
@@ -24,23 +20,17 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     }
 }
 
-impl<V: SafeValue + 'static> Node<V> {
-    fn validate(&self) -> Result<(), Error> {
+impl<V: SafeValue + 'static> QueryNode<V> {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
         match self {
-            Node::Source(_) => Ok(()),
-            Node::Unary(ops, input) => {
-                input.validate()?;
-                for op in ops {
-                    op.validate()?;
-                }
-                Ok(())
-            }
-            Node::Binary(op, lhs, rhs) => {
+            QueryNode::Source(_) => Ok(()),
+            QueryNode::Unary(node) => node.validate(),
+            QueryNode::Binary(op, lhs, rhs) => {
                 lhs.validate()?;
                 rhs.validate()?;
                 op.validate()
             }
-            Node::Error(e) => Err(e.clone()),
+            QueryNode::Error(e) => Err(e.clone()),
         }
     }
 }
@@ -57,7 +47,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     ///
     /// # 評価する範囲の指定
     ///
-    /// `targets` には [`IntoTargets`] を実装した値を渡す。
+    /// `targets` には [`IntoSpatialIds`] を実装した値を渡す。
     /// 範囲を指定すると、その範囲の出力を得るのに必要な入力領域を各演算から逆算し、その部分だけを評価する。
     ///
     /// 全体を評価するには `..` を渡す。
@@ -68,7 +58,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(..)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -83,7 +73,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(SingleId::new(20, 0, 100, 0)?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -96,7 +86,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(RangeId::new(20, [0, 3], [100, 199], [0, 99])?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -109,7 +99,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(FlexId::new(20, 0, 18, 25, 18, 0)?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -126,7 +116,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// let b = SingleId::new(20, 0, 101, 0)?;
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get([a, b])
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -141,7 +131,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// let targets = vec![a, b];
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(targets)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -155,7 +145,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let targets = vec![SingleId::new(20, 0, 100, 0)?, SingleId::new(20, 0, 101, 0)?];
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(&targets[..])
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -175,22 +165,21 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get(..)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
     ///
-    /// [`SpatialIdSet`](crate::SpatialIdSet) で受け取る。値が `()` の結果だけを集められるので、値を捨てるときは `()` に写す。
+    /// [`SpatialIdSet`](crate::SpatialIdSet) で受け取る。値が `()` の結果だけを集められる。
     ///
     /// ```
     /// # use spatial_id::collection::mem::{SpatialIdMap, SpatialIdSet};
     /// # use spatial_id::query::Source;
-    /// # let table = SpatialIdMap::<u32>::new();
+    /// # let table = SpatialIdMap::<()>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
-    ///     .map_values(|_| ())
+    ///     .shift_x(20, 1)
     ///     .get(..)
     ///     .collect::<Result<SpatialIdSet, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
@@ -205,7 +194,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// use futures_util::TryStreamExt;
     /// # async fn run() -> Result<(), spatial_id::Error> {
     /// # let table = SpatialIdMap::<u32>::new();
-    /// let query = table.query().filter_values(|v| (10..20).contains(v));
+    /// let query = table.query().shift_x(20, 1);
     /// let result: SpatialIdMap<u32> = query.get(..).try_collect().await?;
     /// # Ok(())
     /// # }
@@ -217,7 +206,7 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # use spatial_id::collection::mem::SpatialIdMap;
     /// # use spatial_id::query::Source;
     /// # let table = SpatialIdMap::<u32>::new();
-    /// for item in table.query().filter_values(|v| (10..20).contains(v)).get(..) {
+    /// for item in table.query().shift_x(20, 1).get(..) {
     ///     let (id, value) = item?;
     /// }
     /// # Ok::<(), spatial_id::Error>(())
@@ -238,40 +227,14 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # use spatial_id::collection::mem::SpatialIdMap;
     /// # use spatial_id::query::Source;
     /// # let table = SpatialIdMap::<u32>::new();
-    /// let query = table.query().filter_values(|v| (10..20).contains(v));
+    /// let query = table.query().shift_x(20, 1);
     /// let output = query.get(..);
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
     ///
-    /// 評価を途中で打ち切りたいときは [`get_cancellable`](Self::get_cancellable) を使う。
-    pub fn get(&self, targets: impl IntoTargets) -> QueryOutput<'_, V, M> {
-        self.get_cancellable(targets, &CancellationToken::never())
-    }
-
-    /// [`get`](Self::get) と同じく評価する。`token` がキャンセルされると、評価の途中で気づき次第 [`QueryError::Cancelled`] を返す。
-    ///
-    /// ```
-    /// # use spatial_id::Error;
-    /// # use spatial_id::query::QueryError;
-    /// # use spatial_id::collection::mem::SpatialIdMap;
-    /// # use spatial_id::query::{CancellationToken, Source};
-    /// # let table = SpatialIdMap::<u32>::new();
-    /// let token = CancellationToken::new();
-    /// token.cancel(); // 別のスレッドなどから呼ぶ
-    ///
-    /// let result = table
-    ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
-    ///     .get_cancellable(.., &token)
-    ///     .collect::<Result<SpatialIdMap<_>, _>>();
-    /// assert_eq!(result, Err(Error::Query(QueryError::Cancelled)));
-    /// ```
-    pub fn get_cancellable(
-        &self,
-        targets: impl IntoTargets,
-        token: &CancellationToken,
-    ) -> QueryOutput<'_, V, M> {
-        self.evaluate(targets, token, true)
+    /// 評価を途中で打ち切るには、読むのをやめるか、[`Stream`](futures_util::Stream) として読んでいるなら drop する。
+    pub fn get(&self, targets: impl IntoSpatialIds) -> QueryOutput<'_, V, M> {
+        QueryOutput::new(&self.0, targets.into_range_ids().collect(), true)
     }
 
     /// [`get`](Self::get) と同じく評価するが、返す要素を `targets` で切り取らない。
@@ -285,96 +248,41 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
     /// # let table = SpatialIdMap::<u32>::new();
     /// let result = table
     ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
+    ///     .shift_x(20, 1)
     ///     .get_overlapping(SingleId::new(20, 0, 100, 0)?)
     ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
     /// # Ok::<(), spatial_id::Error>(())
     /// ```
-    pub fn get_overlapping(&self, targets: impl IntoTargets) -> QueryOutput<'_, V, M> {
-        self.evaluate(targets, &CancellationToken::never(), false)
-    }
-
-    /// [`get_overlapping`](Self::get_overlapping) と同じく評価する。`token` がキャンセルされると、評価の途中で気づき次第 [`QueryError::Cancelled`] を返す。
-    ///
-    /// ```
-    /// # use spatial_id::collection::mem::SpatialIdMap;
-    /// # use spatial_id::query::{CancellationToken, Source};
-    /// # use spatial_id::SingleId;
-    /// # let table = SpatialIdMap::<u32>::new();
-    /// let token = CancellationToken::new();
-    /// let result = table
-    ///     .query()
-    ///     .filter_values(|v| (10..20).contains(v))
-    ///     .get_overlapping_cancellable(SingleId::new(20, 0, 100, 0)?, &token)
-    ///     .collect::<Result<SpatialIdMap<_>, _>>()?;
-    /// # Ok::<(), spatial_id::Error>(())
-    /// ```
-    pub fn get_overlapping_cancellable(
-        &self,
-        targets: impl IntoTargets,
-        token: &CancellationToken,
-    ) -> QueryOutput<'_, V, M> {
-        self.evaluate(targets, token, false)
-    }
-
-    fn evaluate(
-        &self,
-        targets: impl IntoTargets,
-        token: &CancellationToken,
-        clip: bool,
-    ) -> QueryOutput<'_, V, M> {
-        QueryOutput::new(&self.0, targets.into_targets(), token, clip)
+    pub fn get_overlapping(&self, targets: impl IntoSpatialIds) -> QueryOutput<'_, V, M> {
+        QueryOutput::new(&self.0, targets.into_range_ids().collect(), false)
     }
 }
 
-impl<V: SafeValue + 'static> Node<V> {
+impl<V: SafeValue + 'static> QueryNode<V> {
     /// 検証を行わずに、出力領域 `bounds` を得るのに必要な部分だけを評価した列を返す。
-    ///
-    /// `token` がキャンセルされると、AST を辿る途中か列を読む途中で [`QueryError::Cancelled`] を返す。
     pub(crate) fn stream_within<'a>(
         &'a self,
         bounds: Vec<RangeId>,
-        token: &CancellationToken,
     ) -> Result<QueryIter<'a, V>, Error> {
-        if token.is_cancelled() {
-            return Err(Error::Query(QueryError::Cancelled));
-        }
         if bounds.is_empty() {
             return Ok(QueryIter::new(core::iter::empty()));
         }
 
         match self {
-            Node::Source(s) => {
-                let stream = s.read(&bounds, token)?;
-                if token.is_never() {
-                    return Ok(stream);
-                }
-                Ok(QueryIter::new(stream.map(token.checker())))
-            }
-            Node::Unary(ops, input) => {
-                let req = Self::input_bounds(ops, bounds);
-                if req.is_empty() {
-                    return Ok(QueryIter::new(core::iter::empty()));
-                }
-                let input_stream = input.stream_within(req, token)?;
-                Self::run_unary_chain(ops, input_stream, token)
-            }
-            Node::Binary(op, lhs, rhs) => {
+            QueryNode::Source(s) => s.read(&bounds),
+            QueryNode::Unary(node) => node.stream_within(bounds),
+            QueryNode::Binary(op, lhs, rhs) => {
                 let lhs_bounds = bounds.clone();
-                // wasm32 では非 Send な JS コールバックを呼び出し元スレッドに留めるため、別スレッドへ分岐しない。
-                #[cfg(all(feature = "rayon", not(target_arch = "wasm32")))]
+                #[cfg(feature = "rayon")]
                 let (l, r) = rayon::join(
-                    || lhs.stream_within(lhs_bounds, token),
-                    || rhs.stream_within(bounds, token),
+                    || lhs.stream_within(lhs_bounds),
+                    || rhs.stream_within(bounds),
                 );
-                #[cfg(not(all(feature = "rayon", not(target_arch = "wasm32"))))]
-                let (l, r) = (
-                    lhs.stream_within(lhs_bounds, token),
-                    rhs.stream_within(bounds, token),
-                );
+                #[cfg(not(feature = "rayon"))]
+                let (l, r) = (lhs.stream_within(lhs_bounds), rhs.stream_within(bounds));
                 op.run(l?, r?)
             }
-            Node::Error(e) => Err(e.clone()),
+            QueryNode::Error(e) => Err(e.clone()),
         }
     }
 
@@ -384,22 +292,15 @@ impl<V: SafeValue + 'static> Node<V> {
     pub(crate) fn stream_within_async<'a>(
         &'a self,
         bounds: Vec<RangeId>,
-        token: CancellationToken,
     ) -> BoxFuture<'a, Result<QueryIter<'a, V>, Error>> {
         Box::pin(async move {
-            if token.is_cancelled() {
-                return Err(Error::Query(QueryError::Cancelled));
-            }
             if bounds.is_empty() {
                 return Ok(QueryIter::new(core::iter::empty()));
             }
 
             match self {
-                Node::Source(s) => {
-                    let mut stream = s.read_async(&bounds, &token);
-                    if !token.is_never() {
-                        stream = Box::pin(stream.map(token.checker()));
-                    }
+                QueryNode::Source(s) => {
+                    let mut stream = s.read_async(&bounds);
                     let mut items = Vec::new();
                     while let Some(item) = stream.next().await {
                         // 失敗した位置で列を終える。同期の評価と同じく、エラーは読んだ要素のあとに返す
@@ -411,77 +312,18 @@ impl<V: SafeValue + 'static> Node<V> {
                     }
                     Ok(QueryIter::new(items.into_iter()))
                 }
-                Node::Unary(ops, input) => {
-                    let req = Self::input_bounds(ops, bounds);
-                    if req.is_empty() {
-                        return Ok(QueryIter::new(core::iter::empty()));
-                    }
-                    let input_stream = input.stream_within_async(req, token.clone()).await?;
-                    Self::run_unary_chain(ops, input_stream, &token)
-                }
-                Node::Binary(op, lhs, rhs) => {
+                QueryNode::Unary(node) => node.stream_within_async(bounds).await,
+                QueryNode::Binary(op, lhs, rhs) => {
                     // 片方が失敗したら、もう片方は drop して読むのを止める
                     let (l, r) = future::try_join(
-                        lhs.stream_within_async(bounds.clone(), token.clone()),
-                        rhs.stream_within_async(bounds, token.clone()),
+                        lhs.stream_within_async(bounds.clone()),
+                        rhs.stream_within_async(bounds),
                     )
                     .await?;
                     op.run(l, r)
                 }
-                Node::Error(e) => Err(e.clone()),
+                QueryNode::Error(e) => Err(e.clone()),
             }
-        })
-    }
-
-    /// 入れ子の Query を入力源として読む。[`validate`](Self::validate) は入力源の中まで辿らないので、ここで検証してから評価する。
-    pub(crate) fn stream_validated<'a>(
-        &'a self,
-        targets: &[RangeId],
-        token: &CancellationToken,
-    ) -> Result<QueryIter<'a, V>, Error> {
-        self.validate()?;
-        self.stream_within(targets.to_vec(), token)
-    }
-
-    /// [`stream_validated`](Self::stream_validated) と同じ列を、入力源を非同期に読んで組み立てる。
-    pub(crate) fn stream_validated_async<'a>(
-        &'a self,
-        targets: &[RangeId],
-        token: &CancellationToken,
-    ) -> BoxFuture<'a, Result<QueryIter<'a, V>, Error>> {
-        let (targets, token) = (targets.to_vec(), token.clone());
-        Box::pin(async move {
-            self.validate()?;
-            self.stream_within_async(targets, token).await
-        })
-    }
-
-    /// 単項演算の並びを順に適用する。
-    fn run_unary_chain<'a>(
-        ops: &'a [impl core::borrow::Borrow<dyn UnaryOperator<V>>],
-        mut stream: QueryIter<'a, V>,
-        token: &CancellationToken,
-    ) -> Result<QueryIter<'a, V>, Error> {
-        for op in ops {
-            if token.is_cancelled() {
-                return Err(Error::Query(QueryError::Cancelled));
-            }
-
-            stream = op.borrow().run(stream)?;
-        }
-        Ok(stream)
-    }
-
-    /// 単項演算の並び `ops` が出力領域 `bounds` を得るのに要る入力領域。
-    fn input_bounds(ops: &[Box<dyn UnaryOperator<V>>], bounds: Vec<RangeId>) -> Vec<RangeId> {
-        ops.iter().rev().fold(bounds, |req, op| {
-            let mut next = Vec::with_capacity(req.len());
-            for r in req {
-                op.reverse_target(r, &mut next);
-            }
-            next.sort_unstable();
-            next.dedup();
-            next
         })
     }
 }

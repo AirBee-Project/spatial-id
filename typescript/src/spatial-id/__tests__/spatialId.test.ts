@@ -39,11 +39,13 @@ describe("SpatialId 共通の振る舞い", () => {
     }
   });
 
-  it("Iterable<FlexId> として for-of ループで走査できる", () => {
+  it("flexIds と Iterable<FlexId> で FlexId のイテレータを展開できる", () => {
     for (const id of allIds) {
-      const flexes = [...id];
-      expect(flexes.length).toBeGreaterThan(0);
-      for (const f of flexes) {
+      const fromMethod = [...id.flexIds()];
+      const fromIter = [...id];
+      expect(fromMethod.length).toBeGreaterThan(0);
+      expect(fromMethod.map(String)).toEqual(fromIter.map(String));
+      for (const f of fromMethod) {
         expect(f).toBeInstanceOf(FlexId);
       }
     }
@@ -60,10 +62,10 @@ describe("SpatialId 共通の振る舞い", () => {
     }
   });
 
-  it("時間系メソッド（timeIsWhole, timeRange, timeContains, withoutTime）が動作する", () => {
+  it("時間系メソッド（timeIsWhole, secondsRange, timeContains, timeCleared）が動作する", () => {
     const timedSingle = single.timeWith(Interval.HOUR, 10);
     const timedRange = range.timeWith(Interval.HOUR, 10);
-    const timedFlex = flex.withTimeSegment(25, 7);
+    const timedFlex = flex.timeWithSegment(25, 7);
 
     for (const id of allIds) {
       expect(id.timeIsWhole()).toBe(true);
@@ -126,10 +128,10 @@ describe("equals", () => {
     expect(base.timeWith(Interval.HOUR, 3).equals(base)).toBe(false);
     const flex = FlexId.create(5, 3, 2, 3, 10, 1);
     expect(
-      flex.withTimeSegment(25, 7).equals(flex.withTimeSegment(25, 7)),
+      flex.timeWithSegment(25, 7).equals(flex.timeWithSegment(25, 7)),
     ).toBe(true);
     expect(
-      flex.withTimeSegment(25, 7).equals(flex.withTimeSegment(24, 7)),
+      flex.timeWithSegment(25, 7).equals(flex.timeWithSegment(24, 7)),
     ).toBe(false);
   });
 
@@ -185,13 +187,13 @@ describe("内部の検証なし生成と公開の生成が同じ結果になる"
     }
     for (const flex of range) {
       const rebuilt = FlexId.create(
-        flex.fZoomLevel,
+        flex.fZoomlevel,
         flex.fIndex,
-        flex.xZoomLevel,
+        flex.xZoomlevel,
         flex.xIndex,
-        flex.yZoomLevel,
+        flex.yZoomlevel,
         flex.yIndex,
-      ).withTimeSegment(flex.tZoomLevel, flex.tIndex);
+      ).timeWithSegment(flex.tZoomlevel, flex.tIndex);
       expect(flex.equals(rebuilt)).toBe(true);
     }
   });
@@ -203,7 +205,7 @@ describe("内部の検証なし生成と公開の生成が同じ結果になる"
         .toRangeId()
         .equals(RangeId.create(12, -5, 3638, 1614).timeWith(1800, 100)),
     ).toBe(true);
-    const flex = FlexId.create(5, 3, 2, 3, 10, 1).withTimeSegment(25, 7);
+    const flex = FlexId.create(5, 3, 2, 3, 10, 1).timeWithSegment(25, 7);
     const range = flex.toRangeId();
     expect(range.z).toBe(10);
     expect(range.i.seconds()).toBe(1024);
@@ -221,7 +223,7 @@ describe("範囲の不変性", () => {
     range.f[0] = 9;
     // @ts-expect-error readonly な範囲への代入
     range.t[1] = 9;
-    const [start, end]: readonly [number, number] = range.timeRange();
+    const [start, end]: readonly [number, number] = range.secondsRange();
     expect(end).toBeGreaterThan(start);
   });
 });
@@ -300,5 +302,62 @@ describe("spatialVertices", () => {
       expect(Math.min(...alts)).toBe(corner(r.f[0], 0, 0).altitude);
       expect(Math.max(...alts)).toBe(corner(r.f[1] + 1, 0, 0).altitude);
     }
+  });
+});
+
+describe("toSingleId / toFlexId（条件付き 1:1 変換）", () => {
+  it("SingleId: toSingleId は自身、toFlexId は時間が単一区間なら成功し複数区間なら失敗する", () => {
+    const noTime = SingleId.create(5, 3, 2, 10);
+    expect(noTime.toSingleId().equals(noTime)).toBe(true);
+    expect(noTime.toFlexId().equals(FlexId.create(5, 3, 5, 2, 5, 10))).toBe(
+      true,
+    );
+
+    const pow2Time = noTime.timeWith(Interval.create(1024), 3);
+    expect(pow2Time.toFlexId().secondsRange()).toEqual(pow2Time.secondsRange());
+
+    const hourTime = noTime.timeWith(Interval.HOUR, 0);
+    expect(() => hourTime.toFlexId()).toThrow(
+      "cannot be represented as a single FlexId",
+    );
+  });
+
+  it("RangeId: toSingleId は幅 1 のみ成功、toFlexId は 4 軸とも 2 の冪乗単一区間のみ成功", () => {
+    const single = SingleId.create(5, 3, 2, 10).timeWith(Interval.HOUR, 4);
+    expect(single.toRangeId().toSingleId().equals(single)).toBe(true);
+
+    const multiSpatial = RangeId.create(5, [3, 4], 2, 10);
+    expect(() => multiSpatial.toSingleId()).toThrow(
+      "cannot be represented as a single SingleId",
+    );
+
+    const multiTime = RangeId.create(5, 3, 2, 10).timeWith(
+      Interval.HOUR,
+      [0, 1],
+    );
+    expect(() => multiTime.toSingleId()).toThrow(
+      "cannot be represented as a single SingleId",
+    );
+
+    const aligned = RangeId.create(4, [0, 1], [2, 3], [4, 7]);
+    expect(aligned.toFlexId().equals(FlexId.create(3, 0, 3, 1, 2, 1))).toBe(
+      true,
+    );
+
+    const unaligned = RangeId.create(4, [1, 2], [2, 3], [4, 7]);
+    expect(() => unaligned.toFlexId()).toThrow(
+      "cannot be represented as a single FlexId",
+    );
+  });
+
+  it("FlexId: toFlexId は自身、toSingleId は空間 3 軸のズームが一致する場合のみ成功", () => {
+    const uniform = FlexId.create(4, 1, 4, 3, 4, 2);
+    expect(uniform.toFlexId().equals(uniform)).toBe(true);
+    expect(uniform.toSingleId().equals(SingleId.create(4, 1, 3, 2))).toBe(true);
+
+    const mixed = FlexId.create(4, 1, 5, 3, 4, 2);
+    expect(() => mixed.toSingleId()).toThrow(
+      "cannot be represented as a single SingleId",
+    );
   });
 });

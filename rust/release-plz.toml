@@ -1,5 +1,5 @@
 [workspace]
-repo_url = "https://github.com/AirBee-Project/spatial-id-rs"
+repo_url = "https://github.com/AirBee-Project/spatial-id"
 semver_check = true
 pr_labels = ["release"]
 pr_name = "chore: release Rust v{{ version }}"
@@ -8,6 +8,13 @@ pr_name = "chore: release Rust v{{ version }}"
 name = "spatial-id"
 git_tag_name = "v{{ version }}"
 git_release_name = "v{{ version }}"
+version_group = "spatial-id"
+
+[[package]]
+name = "spatial-id-derive"
+git_tag_name = "derive-v{{ version }}"
+git_release_name = "derive-v{{ version }}"
+version_group = "spatial-id"
 
 [changelog]
 header = """# Changelog

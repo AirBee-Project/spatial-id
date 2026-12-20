@@ -168,19 +168,12 @@ fn random_point_in(rng: &mut impl Rng, region: &FlexId) -> FlexId {
     let f = deeper(region.f_zoomlevel(), region.f_index() as i64);
     let x = deeper(region.x_zoomlevel(), region.x_index() as i64);
     let y = deeper(region.y_zoomlevel(), region.y_index() as i64);
-    let (tz, t) = if cfg!(feature = "temporal_id") {
-        (
-            POINT_ZOOM,
-            deeper(region.t_zoomlevel(), region.t_index() as i64),
-        )
-    } else {
-        (0, 0)
-    };
+    let t = deeper(region.t_zoomlevel(), region.t_index() as i64);
     FlexId::new(
         POINT_ZOOM, f as i32, POINT_ZOOM, x as u32, POINT_ZOOM, y as u32,
     )
     .unwrap()
-    .time_with_segment(tz, t as u64)
+    .time_with_segment(POINT_ZOOM, t as u64)
     .unwrap()
 }
 

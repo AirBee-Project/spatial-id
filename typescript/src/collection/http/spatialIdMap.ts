@@ -1,15 +1,10 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
 import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
-import type { AllowedIntervals } from "../../time/allowedIntervals.js";
-import { SpatialIdIter } from "../iter.js";
+import { SpatialIdAsyncIter, SpatialIdIter } from "../iter.js";
+import type { SpatialIdValue } from "../mem/spatialIdMap.js";
 import {
-  decodeEntries,
-  decodeIds,
-  decodeSingleIds,
   encodeId,
-  encodeIntervals,
   type RawHttpMap,
   RawOwner,
   resolveUrl,
@@ -17,20 +12,25 @@ import {
 } from "../raw.js";
 
 /**
- * {@link SpatialIdMap} で開くファイルに記録された値の型名。
+ * {@link SpatialIdMap} で開くファイルに記録された値の型。
  *
- * 整数の型は `number` で読む。`u64` と `i64` も読めるが、`Number.MAX_SAFE_INTEGER` を超える値を読むと失敗する。
+ * `empty` は `undefined` で、整数の型は `number` で読む。`uint64` と `int64` も読めるが、`Number.MAX_SAFE_INTEGER` を超える値を読むと失敗する。
+ * 列挙型はバリアントの名前の配列（`["low", "high"]`）か、値が文字列の TS の enum で指定し、名前の文字列で読む。ファイルのバリアントがすべて含まれていれば開け、並びはファイルと違ってよい。
+ * 値の型を知らないファイルは {@link SpatialIdMap.valueType} で先に確認できる。
  */
 export type DiskValueType =
-  | "u8"
-  | "u16"
-  | "u32"
-  | "u64"
-  | "i8"
-  | "i16"
-  | "i32"
-  | "i64"
-  | "bool"
+  | readonly string[]
+  | Readonly<Record<string, string>>
+  | "empty"
+  | "uint8"
+  | "uint16"
+  | "uint32"
+  | "uint64"
+  | "int8"
+  | "int16"
+  | "int32"
+  | "int64"
+  | "boolean"
   | "string";
 
 /**
@@ -38,20 +38,27 @@ export type DiskValueType =
  *
  * @inline
  */
-type DiskValueOf<T extends DiskValueType> = T extends "bool"
-  ? boolean
-  : T extends "string"
-    ? string
-    : number;
+type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
+  ? N
+  : T extends Readonly<Record<string, infer E>>
+    ? E
+    : T extends "empty"
+      ? undefined
+      : T extends "boolean"
+        ? boolean
+        : T extends "string"
+          ? string
+          : number;
 
 /**
  * disk 形式のファイルを HTTP の Range リクエストで読む、読み取り専用のマップ。
  *
  * {@link SpatialIdMap.open} で開く。読み出しのメソッドは、必要なページだけを取得して Promise で返す。
+ * {@link SpatialIdMap.iter} は、ページを読みながら要素を返す {@link SpatialIdAsyncIter} を返す。
  * 一度取得したページは解放するまで持ち、同じページを取得し直さない。
  *
  * ```ts
- * const map = await SpatialIdMap.open("https://example.com/risk.sid", "u32");
+ * const map = await SpatialIdMap.open("https://example.com/risk.sid", "uint32");
  * console.log(await map.get(SingleId.create(20, 0, 931000, 412000)));
  * ```
  *
@@ -62,8 +69,8 @@ type DiskValueOf<T extends DiskValueType> = T extends "bool"
  *   `Access-Control-Expose-Headers: ETag` で ETag を公開し、`If-Match` ヘッダーを付けたプリフライトを許可する。
  *   ETag を公開しなくても読めるが、置き換えたファイルを古いページと混ぜて読むことがある。
  */
-export class SpatialIdMap<V extends number | string | boolean = number>
-  implements Disposable
+export class SpatialIdMap<V extends SpatialIdValue = number>
+  implements AsyncIterable<[RangeId, V]>, Disposable
 {
   private owner: RawOwner<RawHttpMap>;
 
@@ -72,19 +79,55 @@ export class SpatialIdMap<V extends number | string | boolean = number>
   }
 
   /**
-   * `url` のファイルを開く。`valueType` はファイルに記録した値の型名で、異なる型名を渡すと失敗する。
+   * `url` のファイルに記録されている値の型だけを読む。
+   *
+   * 列挙型のファイルならバリアントの名前の配列、それ以外なら型名の文字列を返す。返り値はそのまま {@link SpatialIdMap.open} に渡せる。
+   *
+   * @throws `TypeError` `url` を解決できないとき
+   * @throws `Error` 取得に失敗したとき、またはファイルが disk 形式でないとき
+   */
+  public static async valueType(url: string | URL): Promise<DiskValueType> {
+    return (await wasm().HttpSpatialIdMap.valueType(
+      resolveUrl(url),
+    )) as DiskValueType;
+  }
+
+  /**
+   * `url` のファイルを開く。`valueType` はファイルに記録した値の型で、異なる型を渡すと失敗する。
    *
    * 相対 URL は、ブラウザではページの URL を基準に解決する。
    *
-   * @throws `TypeError` `url` を解決できないとき、または `valueType` が {@link DiskValueType} でないとき
-   * @throws `Error` 取得に失敗したとき、ファイルが disk 形式でないとき、または値の型名が異なるとき
+   * @throws `TypeError` `url` を解決できないとき、`valueType` が {@link DiskValueType} でないとき、またはバリアントの名前に文字列でないものがあるとき
+   * @throws `Error` 取得に失敗したとき、ファイルが disk 形式でないとき、または値の型が異なるとき
    */
-  public static async open<T extends DiskValueType>(
+  public static async open<const T extends DiskValueType>(
     url: string | URL,
     valueType: T,
   ): Promise<SpatialIdMap<DiskValueOf<T>>> {
-    const raw = await wasm().HttpSpatialIdMap.open(resolveUrl(url), valueType);
-    return new SpatialIdMap(raw);
+    const http = wasm().HttpSpatialIdMap;
+    const resolved = resolveUrl(url);
+    if (typeof valueType === "string") {
+      return new SpatialIdMap(await http.open(resolved, valueType));
+    }
+    // 型を無視した JS から数値や Date 等を渡されると、Object.values が空配列を返して列挙型として開いてしまう
+    if (typeof valueType !== "object" || valueType === null) {
+      throw new TypeError("valueType must be a DiskValueType");
+    }
+    const proto = Object.getPrototypeOf(valueType);
+    if (
+      !Array.isArray(valueType) &&
+      proto !== Object.prototype &&
+      proto !== null
+    ) {
+      throw new TypeError("valueType must be a DiskValueType");
+    }
+    const variants: unknown[] = Array.isArray(valueType)
+      ? valueType
+      : Object.values(valueType);
+    if (!variants.every((name) => typeof name === "string")) {
+      throw new TypeError("enum variants must be strings");
+    }
+    return new SpatialIdMap(await http.openEnum(resolved, variants));
   }
 
   /**
@@ -105,29 +148,25 @@ export class SpatialIdMap<V extends number | string | boolean = number>
   }
 
   /**
-   * 時間方向に隣り合う同じ値の ID をつなげた {@link RangeId} を、値と組にして返す。ファイル全体を読む。
+   * ファイルの中身を、ページを読みながら返す。`for await` で回す。
+   * {@link SpatialIdAsyncIter.flexIds} で、内部で持つ {@link FlexId} のまま受け取れる。
+   * {@link SpatialIdAsyncIter.timeInterval} で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
    *
-   * `allowedIntervals` の扱いは {@link collection/mem!SpatialIdMap.reconstructedTimeRanges} と同じ。
+   * ```ts
+   * for await (const [id, value] of map.iter()) {}
+   * for await (const [id, value] of map.iter().timeInterval(AllowedIntervals.calendar())) {}
+   * ```
    */
-  public async reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<[RangeId, V][]> {
-    return decodeEntries(
-      await this.owner.raw.reconstructedTimeRanges(
-        encodeIntervals(allowedIntervals),
-      ),
-      decodeIds,
+  public iter(): SpatialIdAsyncIter<[FlexId, V], true> {
+    return new SpatialIdAsyncIter(
+      () => this.owner.raw.iter(),
+      (allowed) => this.owner.raw.timeInterval(allowed),
     );
   }
 
-  /** {@link SpatialIdMap.reconstructedTimeRanges} を、マップ全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public async flatSingleIds(
-    allowedIntervals?: AllowedIntervals,
-  ): Promise<[SingleId, V][]> {
-    return decodeEntries(
-      await this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-      decodeSingleIds,
-    );
+  /** ファイルの中身を、ページを読みながら {@link RangeId} と値の組で返す。 */
+  public [Symbol.asyncIterator](): AsyncGenerator<[RangeId, V]> {
+    return this.iter()[Symbol.asyncIterator]();
   }
 
   /** ファイルに記録された {@link FlexId} の数。ファイル全体を読む。 */

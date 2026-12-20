@@ -1,6 +1,7 @@
 use super::{TempFile, entries, mem_entries};
 use crate::collection::{disk::SpatialIdMap as DiskMap, mem::SpatialIdMap as MemMap};
 use crate::{FlexId, RangeId, SingleId};
+use futures_util::TryStreamExt;
 
 #[compio::test]
 async fn basic_operations_match_mem_map() {
@@ -41,11 +42,7 @@ async fn basic_operations_match_mem_map() {
 
     let expected_all: Vec<(RangeId, i32)> = mem.iter().map(|(id, &v)| (id, v)).collect();
     assert_eq!(
-        disk.iter().map(Result::unwrap).collect::<Vec<_>>(),
-        expected_all
-    );
-    assert_eq!(
-        (&disk).into_iter().map(Result::unwrap).collect::<Vec<_>>(),
+        disk.iter().try_collect::<Vec<_>>().await.unwrap(),
         expected_all
     );
 
@@ -55,11 +52,11 @@ async fn basic_operations_match_mem_map() {
     );
     disk.commit().await.unwrap();
     let expected_after: Vec<(RangeId, i32)> = mem.iter().map(|(id, &v)| (id, v)).collect();
-    assert_eq!(entries(&disk), expected_after);
+    assert_eq!(entries(&disk).await, expected_after);
     disk.close().await.unwrap();
 
     let mut reopened = DiskMap::<i32>::open(&file.0).await.unwrap();
-    assert_eq!(entries(&reopened), expected_after);
+    assert_eq!(entries(&reopened).await, expected_after);
     reopened.compact().await.unwrap();
     reopened.clear();
     assert!(reopened.is_empty());
@@ -95,6 +92,6 @@ async fn get_and_remove_across_roots_match_mem_map() {
         let removed: MemMap<u32> = disk.remove(target).await.unwrap().collect();
         assert_eq!(mem_entries(&removed), expected);
     }
-    assert_eq!(entries(&disk), mem_entries(&mem));
+    assert_eq!(entries(&disk).await, mem_entries(&mem));
     disk.close().await.unwrap();
 }

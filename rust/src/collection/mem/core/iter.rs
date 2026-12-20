@@ -6,9 +6,12 @@ use super::FlexTreeCore;
 use super::node::{Branch, Node};
 use crate::{FlexId, Side, id::dimension::Dimension};
 
-/// [FlexTreeCore]の値を持つ領域と値への参照を、Node を辿りながら1つずつ返すイテレーター。
+/// 値を持つ領域と値への参照の組 `(FlexId, &V)` を、1つずつ返すイテレーター。
+///
+/// [`SpatialIdMap::iter`](crate::SpatialIdMap::iter) や `&SpatialIdMap` の `into_iter` が返す
+/// [`SpatialIdIter`](crate::collection::SpatialIdIter) に包まれ、[`SpatialIdIter::flex_ids`](crate::collection::SpatialIdIter::flex_ids) で取り出せる。
 #[derive(Debug)]
-pub(crate) struct Iter<'a, V> {
+pub struct Iter<'a, V> {
     stack: Vec<(&'a Node<V>, FlexId)>,
     /// まだ返していない要素の数。
     remaining: usize,

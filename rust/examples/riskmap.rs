@@ -38,11 +38,11 @@ fn main() {
 
     let risk = bldg_risk
         .merge(tran_risk, Max)
-        .zoom_out(23, Average)
-        .filter_values(|v| (0..100).contains(v))
+        .zoom_out_fxy(23, Average)
         .get(..)
         .collect::<Result<spatial_id::collection::mem::SpatialIdMap<_>, _>>()
-        .unwrap();
+        .unwrap()
+        .filter_range(0..100);
 
     fs::write("riskmap.json", serde_json::to_string(&risk).unwrap()).unwrap();
 }

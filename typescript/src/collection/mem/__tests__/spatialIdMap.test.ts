@@ -5,6 +5,7 @@ import { SingleId } from "../../../spatial-id/singleId.js";
 import { AllowedIntervals } from "../../../time/allowedIntervals.js";
 import { Interval } from "../../../time/interval.js";
 import { SpatialIdMap, type SpatialIdValue } from "../spatialIdMap.js";
+import { SpatialIdSet } from "../spatialIdSet.js";
 
 const first = SingleId.create(4, 3, 2, 1);
 const second = SingleId.create(4, 3, 2, 2);
@@ -35,14 +36,35 @@ describe("SpatialIdMap の挿入と取得", () => {
     expect([...map.get(SingleId.create(4, 3, 4, 1))]).toEqual([]);
   });
 
-  it("プリミティブ値をそのまま保持でき、undefined も消えない", () => {
-    const cases: SpatialIdValue[] = [10, "a", true, false, null, undefined];
+  it("値をそのまま保持でき、undefined も消えない", () => {
+    const cases: SpatialIdValue[] = [
+      10,
+      -Number.MAX_SAFE_INTEGER,
+      Number.MAX_SAFE_INTEGER,
+      "a",
+      true,
+      false,
+      undefined,
+    ];
     for (const value of cases) {
       const map = new SpatialIdMap<SpatialIdValue>([[first, value]]);
       expect(singles(map.get(first))).toEqual([["4/3/2/1", value]]);
     }
-    const nanMap = new SpatialIdMap([[first, Number.NaN]]);
-    expect(Number.isNaN([...nanMap.get(first)][0]?.[1])).toBe(true);
+  });
+
+  it("安全な整数でない数値と null を挿入すると TypeError を投げる", () => {
+    const map = new SpatialIdMap<SpatialIdValue>();
+    for (const value of [
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+      expect(() => map.insert(first, value)).toThrow(TypeError);
+    }
+    // @ts-expect-error null は挿入できない
+    expect(() => map.insert(first, null)).toThrow(TypeError);
+    expect(map.isEmpty()).toBe(true);
   });
 
   it("プリミティブ以外の値を挿入すると TypeError を投げる", () => {
@@ -109,29 +131,6 @@ describe("SpatialIdMap の FlexId で返すメソッド", () => {
   });
 });
 
-describe("SpatialIdMap の演算", () => {
-  const lhs = new SpatialIdMap([[first, 1]]);
-  const rhs = new SpatialIdMap([
-    [first, "x"],
-    [second, "y"],
-  ]);
-
-  it("和は、両方に値がある場所でこのマップの値を使う", () => {
-    expect(singles(lhs.union(rhs))).toEqual([
-      ["4/3/2/1", 1],
-      ["4/3/2/2", "y"],
-    ]);
-  });
-
-  it("積は、両方に値がある場所だけをこのマップの値で残す", () => {
-    expect(singles(rhs.intersection(lhs))).toEqual([["4/3/2/1", "x"]]);
-  });
-
-  it("差は、相手に値がある場所を取り除く", () => {
-    expect(singles(rhs.difference(lhs))).toEqual([["4/3/2/2", "y"]]);
-  });
-});
-
 describe("SpatialIdMap の解放", () => {
   it("2回解放してもよい", () => {
     const map = new SpatialIdMap();
@@ -146,21 +145,6 @@ describe("SpatialIdMap の解放", () => {
       outer = map;
     }
     expect(() => outer.count()).toThrow();
-  });
-
-  it("解放したマップを演算に渡すと例外を投げ、呼び出し元はそのまま使える", () => {
-    const map = new SpatialIdMap<string>([[SingleId.create(4, 3, 2, 1), "x"]]);
-    const freed = new SpatialIdMap();
-    freed[Symbol.dispose]();
-    expect(() => map.union(freed)).toThrow();
-    expect(() => map.intersection(freed)).toThrow();
-    expect(() => map.difference(freed)).toThrow();
-    map.insert(SingleId.create(4, 3, 2, 2), "y");
-    expect(singles(map)).toEqual([
-      ["4/3/2/1", "x"],
-      ["4/3/2/2", "y"],
-    ]);
-    expect(() => map[Symbol.dispose]()).not.toThrow();
   });
 });
 
@@ -190,7 +174,6 @@ describe("SpatialIdMap の値の比べ方", () => {
     expect(countWith(() => 1)).toBe(1);
     expect(countWith(() => "a")).toBe(1);
     expect(countWith(() => true)).toBe(1);
-    expect(countWith(() => null)).toBe(1);
     expect(countWith(() => undefined)).toBe(1);
   });
 
@@ -199,17 +182,13 @@ describe("SpatialIdMap の値の比べ方", () => {
     expect(countWith(() => (n++ % 2 === 0 ? -0 : 0))).toBe(1);
   });
 
-  it("NaN 同士はまとめない", () => {
-    expect(countWith(() => Number.NaN)).toBe(8);
-  });
-
   it("異なる値や型はまとめない", () => {
     const checker = (even: SpatialIdValue, odd: SpatialIdValue) =>
       new SpatialIdMap<SpatialIdValue>(
         children.map((id) => [id, (id.f + id.x + id.y) % 2 === 0 ? even : odd]),
       ).count();
     expect(checker(1, "1")).toBe(8);
-    expect(checker(null, undefined)).toBe(8);
+    expect(checker(0, undefined)).toBe(8);
     expect(checker(0, false)).toBe(8);
   });
 });
@@ -281,27 +260,51 @@ describe("SpatialIdMap の時間方向の読み出し", () => {
       [id.timeWith(Interval.HOUR, 1), 1],
       [id.timeWith(Interval.HOUR, 2), 2],
     ]);
-    const ranges = map
-      .reconstructedTimeRanges(AllowedIntervals.calendar())
-      .map(([r, v]) => [r.toString(), v]);
+    const ranges = Array.from(
+      map.iter().timeInterval(AllowedIntervals.calendar()),
+      ([r, v]) => [r.toString(), v],
+    );
     expect(ranges).toContainEqual(["12/0/3638/1614_3600/0:1", 1]);
     expect(ranges).toContainEqual(["12/0/3638/1614_3600/2", 2]);
     expect(ranges).toHaveLength(2);
   });
 
-  it("flatSingleIds は SingleId と値に展開する", () => {
+  it("timeInterval の singleIds は SingleId と値に展開する", () => {
     const map = new SpatialIdMap([
       [id.timeWith(Interval.HOUR, 0), "a"],
       [id.timeWith(Interval.HOUR, 1), "a"],
     ]);
-    const entries = map.flatSingleIds(AllowedIntervals.calendar());
+    const entries = [
+      ...map.iter().timeInterval(AllowedIntervals.calendar()).singleIds(),
+    ];
     expect(entries.map(([s, v]) => [s.toString(), v])).toEqual([
       ["12/0/3638/1614_3600/0", "a"],
       ["12/0/3638/1614_3600/1", "a"],
     ]);
     expect(entries[0]?.[0]).toBeInstanceOf(SingleId);
-    expect(map.flatSingleIds().map(([s]) => s.toString())).toEqual([
-      "12/0/3638/1614_7200/0",
+  });
+});
+
+describe("SpatialIdMap.from", () => {
+  it("集合の各場所に undefined を入れたマップを作る", () => {
+    const set = new SpatialIdSet([first, second]);
+    const map = SpatialIdMap.from(set);
+    expect(singles(map)).toEqual([
+      ["4/3/2/1", undefined],
+      ["4/3/2/2", undefined],
     ]);
+    expect(set.count()).toBe(2);
+    expect(SpatialIdSet.from(map).count()).toBe(2);
+  });
+
+  it("空の集合からは空のマップを作る", () => {
+    const set = new SpatialIdSet();
+    expect(SpatialIdMap.from(set).isEmpty()).toBe(true);
+  });
+
+  it("解放した集合を渡すと例外を投げる", () => {
+    const set = new SpatialIdSet();
+    set[Symbol.dispose]();
+    expect(() => SpatialIdMap.from(set)).toThrow();
   });
 });

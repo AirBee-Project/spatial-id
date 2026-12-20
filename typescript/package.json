@@ -1,10 +1,11 @@
 {
   "name": "@airbee-project/spatial-id",
   "version": "0.0.2",
-  "description": "spatial-id",
+  "description": "Spatial ID (Ouranos 4D spatio-temporal ID) types, collections, geometry conversions, and queries",
+  "license": "BSD-3-Clause-Clear",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AirBee-Project/spatial-id-rs.git",
+    "url": "git+https://github.com/AirBee-Project/spatial-id.git",
     "directory": "typescript"
   },
   "publishConfig": {
@@ -12,7 +13,20 @@
   },
   "type": "module",
   "packageManager": "bun@1.3.11",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.ts",
   "exports": {
+    ".": {
+      "spatial-id-source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/index.cjs"
+      }
+    },
     "./spatial-id": {
       "spatial-id-source": "./src/spatial-id/index.ts",
       "import": {
@@ -119,8 +133,8 @@
   "files": [
     "dist",
     "src",
-    "!src/collection/wasm/gen",
-    "!src/collection/wasm/gen-parallel",
+    "!src/wasm/gen",
+    "!src/wasm/gen-parallel",
     "README.md",
     "LICENSE",
     "PATENTS"
@@ -135,11 +149,17 @@
     "ci": "bun run check && bun run docs:check && bun run test",
     "docs": "bun scripts/docs-serve.ts",
     "docs:check": "typedoc --options scripts/typedoc.json --emit none --treatWarningsAsErrors",
-    "clean": "rm -rf dist docs coverage wasm/*/target node_modules README.md LICENSE PATENTS"
+    "clean": "rm -rf dist docs coverage src/collection/wasm/gen src/collection/wasm/gen-parallel wasm/*/target node_modules README.md LICENSE PATENTS"
   },
-  "keywords": [],
+  "keywords": [
+    "spatial-id",
+    "geospatial",
+    "gis",
+    "spatiotemporal",
+    "ouranos"
+  ],
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "browser-sync": "^3.0.4",
     "tsup": "^9.0.0",
     "typedoc": "^0.28.20",

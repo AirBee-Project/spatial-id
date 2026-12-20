@@ -12,6 +12,14 @@ export type SpatialIdErrorInfo =
       z: number;
     }
   | {
+      /** 現在のズームレベルから、要求されたズームレベルへ移れない。 */
+      kind: "ZoomLevelTransitionOutOfRange";
+      /** 現在のズームレベル。 */
+      currentZ: number;
+      /** 要求されたズームレベル。 */
+      targetZ: number;
+    }
+  | {
       /** 高度方向インデックス `f` が、ズームレベル `z` の範囲外。 */
       kind: "FOutOfRange";
       /** ズームレベル。 */
@@ -56,6 +64,12 @@ export type SpatialIdErrorInfo =
       idKind: "SingleId" | "RangeId" | "FlexId";
       /** 解釈できなかった文字列。 */
       input: string;
+    }
+  | {
+      /** 対象の空間ID型 1 つで表せない（複数への分解が必要）。 */
+      kind: "NotSingle";
+      /** 変換先の ID の型。 */
+      target: "SingleId" | "FlexId";
     };
 
 /** 空間 ID の生成・変換・解析で発生するエラー。 */
@@ -73,6 +87,8 @@ export class SpatialIdError extends Error {
     switch (info.kind) {
       case "ZOutOfRange":
         return `ZoomLevel '${info.z}' is out of range`;
+      case "ZoomLevelTransitionOutOfRange":
+        return `Target zoom level '${info.targetZ}' is invalid for current zoom level '${info.currentZ}'`;
       case "FOutOfRange":
         return `F coordinate '${info.f}' is out of range for ZoomLevel '${info.z}'`;
       case "XOutOfRange":
@@ -85,6 +101,8 @@ export class SpatialIdError extends Error {
         return `Time interval 'i=${info.i}' is invalid (must be a positive integer no greater than Interval.MAX_SECONDS)`;
       case "ParseSpatialIdFormat":
         return `Failed to parse ${info.idKind} from '${info.input}'`;
+      case "NotSingle":
+        return `cannot be represented as a single ${info.target}`;
     }
   }
 }

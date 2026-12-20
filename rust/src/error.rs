@@ -1,6 +1,7 @@
 use alloc::string::String;
 
 use crate::Coordinate;
+use crate::collection::ValueType;
 use core::{error, fmt};
 
 /// 本クレートで発生し得るエラーを表す最上位の型。
@@ -17,16 +18,15 @@ pub enum Error {
     Query(QueryError),
 
     /// disk・http のファイルの読み書きまわりのエラー。
-    #[cfg(any(feature = "disk", feature = "http"))]
     Storage(StorageError),
 }
 
 /// disk・http のファイルの読み書きで発生するエラー。
-#[cfg(any(feature = "disk", feature = "http"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StorageError {
     /// I/O エラー。`kind` で原因の種類を見分けられる。
+    #[cfg(feature = "disk")]
     Io {
         kind: std::io::ErrorKind,
         message: String,
@@ -35,11 +35,16 @@ pub enum StorageError {
     Corrupt,
     /// ディスク I/O を担うスレッドが止まっていて、要求を処理できない。
     WorkerStopped,
-    /// ファイル形式のバージョンか、ファイルを作ったときの値の型が、開こうとしたものと合わない。
+    /// ファイル形式のバージョンが合わないか、値の型をファイルに書ける形式で表せない。
     Incompatible,
+    /// ファイルを作ったときの値の型 `found` が、開こうとした値の型 `expected` と合わない。
+    ValueTypeMismatch {
+        expected: ValueType,
+        found: ValueType,
+    },
     /// ほかのハンドルがファイルを開いていて、排他ロックを取れない。同じプロセスの中で同じファイルを2回開いた場合も含む。
     Locked,
-    /// 値のバイト列が、[`SpatialIdMap::MAX_VALUE_LEN`](crate::collection::disk::SpatialIdMap::MAX_VALUE_LEN) を超えている。
+    /// 値のバイト列が、disk の `SpatialIdMap::MAX_VALUE_LEN` を超えている。
     ValueTooLarge,
     /// HTTP のリクエストが失敗した。`status` は応答のステータスコードで、応答を受け取れなかったときは [`None`]。
     #[cfg(feature = "http")]
@@ -59,14 +64,14 @@ pub enum QueryError {
     /// クエリ演算子のパラメータが不正であることを示す。
     InvalidParameter(&'static str),
 
+    /// クエリの計画（JSON 等）が不正であることを示す。
+    InvalidPlan(String),
+
+    /// 演算子が要求する値の型と、実際の値の型が一致しないことを示す。
+    TypeMismatch(&'static str),
+
     /// [`Source`](crate::Source) 実装側で発生した読み取りエラー。
     SourceRead(String),
-
-    /// [`Query::try_filter_map`](crate::query::Query::try_filter_map) などの変換処理で発生したエラー。
-    Transform(String),
-
-    /// [`CancellationToken`](crate::CancellationToken) によりキャンセルされた。
-    Cancelled,
 }
 
 /// Geometry 関連で発生するエラー。
@@ -168,6 +173,9 @@ pub enum SpatialIdError {
 
     /// 祖先として渡された ID が、対象の ID を包含していないことを示す。
     NotAncestor,
+
+    /// 対象の空間ID型 1 つでは表せないことを示す（複数の要素への分解が必要）。
+    NotSingle { target: &'static str },
 }
 
 impl From<GeometryError> for Error {
@@ -188,7 +196,6 @@ impl From<QueryError> for Error {
     }
 }
 
-#[cfg(any(feature = "disk", feature = "http"))]
 impl From<StorageError> for Error {
     fn from(value: StorageError) -> Self {
         Self::Storage(value)
@@ -231,7 +238,6 @@ impl fmt::Display for Error {
             Error::SpatialId(inner) => inner.fmt(f),
             Error::Geometry(inner) => inner.fmt(f),
             Error::Query(inner) => inner.fmt(f),
-            #[cfg(any(feature = "disk", feature = "http"))]
             Error::Storage(inner) => inner.fmt(f),
         }
     }
@@ -241,9 +247,9 @@ impl fmt::Display for QueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             QueryError::InvalidParameter(what) => write!(f, "invalid query parameter: {what}"),
+            QueryError::InvalidPlan(msg) => write!(f, "invalid query plan: {msg}"),
+            QueryError::TypeMismatch(what) => write!(f, "query value type mismatch: {what}"),
             QueryError::SourceRead(msg) => write!(f, "source read failed: {msg}"),
-            QueryError::Transform(msg) => write!(f, "query transform failed: {msg}"),
-            QueryError::Cancelled => write!(f, "query execution was cancelled"),
         }
     }
 }
@@ -412,18 +418,26 @@ impl fmt::Display for SpatialIdError {
             SpatialIdError::NotAncestor => {
                 write!(f, "the given ancestor does not contain the target ID")
             }
+            SpatialIdError::NotSingle { target } => {
+                write!(f, "cannot be represented as a single {target}")
+            }
         }
     }
 }
 
-#[cfg(any(feature = "disk", feature = "http"))]
 impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            #[cfg(feature = "disk")]
             StorageError::Io { message, .. } => write!(f, "I/O error: {message}"),
             StorageError::Corrupt => write!(f, "corrupt file"),
             StorageError::WorkerStopped => write!(f, "disk I/O worker stopped"),
-            StorageError::Incompatible => write!(f, "incompatible file version or value type"),
+            StorageError::Incompatible => {
+                write!(f, "incompatible file version or unrepresentable value type")
+            }
+            StorageError::ValueTypeMismatch { expected, found } => {
+                write!(f, "value type mismatch: expected {expected}, found {found}")
+            }
             StorageError::Locked => write!(f, "file is locked by another handle"),
             StorageError::ValueTooLarge => write!(f, "value is too large"),
             #[cfg(feature = "http")]

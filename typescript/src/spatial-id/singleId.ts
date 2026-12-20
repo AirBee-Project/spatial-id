@@ -219,6 +219,24 @@ export class SingleId extends SpatialIdBase {
     ]);
   }
 
+  /** {@link SingleId} 自身を返す。 */
+  public toSingleId(): SingleId {
+    return this;
+  }
+
+  /**
+   * 時間が 1 つの `TimeSegment` に収まる場合に {@link FlexId} へ変換する。
+   * 複数の {@link FlexId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toFlexId(): FlexId {
+    const iter = this.flexIds();
+    const first = iter.next();
+    if (!first.done && iter.next().done) {
+      return first.value;
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "FlexId" });
+  }
+
   /** すべての値が等しい {@link SingleId} かを判定する。 */
   public equals(other: SpatialId): boolean {
     return (
@@ -245,8 +263,8 @@ export class SingleId extends SpatialIdBase {
   }
 
   /** {@link SingleId} を {@link FlexId} へ変換する。 */
-  public [Symbol.iterator](): Generator<FlexId> {
-    return this.toRangeId()[Symbol.iterator]();
+  public flexIds(): Generator<FlexId> {
+    return this.toRangeId().flexIds();
   }
 
   /** この {@link SingleId} 自身のみを1つ返す。 */
@@ -297,7 +315,7 @@ export class SingleId extends SpatialIdBase {
   /**
    * この ID が占める絶対秒区間 `[start, end)`（Unix 時刻）を返す。
    */
-  public timeRange(): readonly [number, number] {
+  public secondsRange(): readonly [number, number] {
     const unit = this.i.seconds();
     return [this.t * unit, (this.t + 1) * unit];
   }

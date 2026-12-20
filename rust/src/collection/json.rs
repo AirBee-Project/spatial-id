@@ -51,8 +51,7 @@ fn deserialize_pair<T: Copy>(values: Vec<T>) -> Result<[T; 2], &'static str> {
 /// `z`/`f`/`x`/`y` と、あれば `i`/`t` から [`RangeId`] を組み立てる。
 ///
 /// `i` は時間単位の秒数（[`Interval`](crate::Interval)）、`t` はその単位でのインデックス範囲
-/// （`RangeId.f/x/y`と同じ「単位＋範囲」の形）。`temporal_id` feature が無効なときは常に
-/// 全時間（[`WHOLE`](crate::time::Interval::WHOLE)）として扱う。
+/// （`RangeId.f/x/y`と同じ「単位＋範囲」の形）。
 fn build_range_id(
     z: u8,
     f: [i32; 2],
@@ -249,7 +248,7 @@ struct PlainDataEntry {
 ///
 /// 値は出現順で重複排除して `value` に列挙し、各空間IDは `ref` でその添字を参照する。
 ///
-/// `iter` は時間方向に結合済みのもの（`range_ids`）を渡す。木は時間を2の冪乗の秒数を持つ `TimeSegment` で持つため、
+/// `iter` は時間方向に結合済みのもの（`time_interval` の結果）を渡す。木は時間を2の冪乗の秒数を持つ `TimeSegment` で持つため、
 /// 結合しないと `i: 1800` のような単位が断片化した `i: 1` の羅列になってしまう。
 pub(crate) fn serialize_with_values<'a, V, S>(
     iter: impl Iterator<Item = (RangeId, &'a V)>,
@@ -364,7 +363,6 @@ mod tests {
     use alloc::string::ToString;
 
     /// [`super::IdEntry`] 単体での `i`/`t` の直列化・復元。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn round_trips_temporal_i_scalar_and_t_array() {
         use super::IdEntry;
@@ -395,7 +393,6 @@ mod tests {
     /// ただし `{i}` は暦の単位（[`AllowedIntervals::calendar`](crate::time::AllowedIntervals::calendar)）へ正規化されるので、
     /// `1800` は JSON 上では `60`（分）× 30 区間になる。**ラベルは変わるが秒区間は同じ**で、
     /// 読み込んだ木の内容は元と一致する。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn round_trips_temporal_through_a_collection() {
         use crate::{SingleId, SpatialIdMap};
@@ -423,7 +420,12 @@ mod tests {
 
         // 内容は完全に往復する（`{i}` のラベルが変わっても秒区間は同じ）。
         let restored: SpatialIdMap<i32> = serde_json::from_str(&json).unwrap();
-        let ids: Vec<_> = restored.flat_single_ids(None).collect();
+        let half_hour = crate::AllowedIntervals::new([crate::Interval::new(1800).unwrap()]);
+        let ids: Vec<_> = restored
+            .iter()
+            .time_interval(&half_hour)
+            .single_ids()
+            .collect();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].0, original);
         assert_eq!(*ids[0].1, 7);
@@ -432,7 +434,6 @@ mod tests {
     /// 隣り合う1時間×2は、暦の単位なら `3600 × 2 区間` として書き出される。
     ///
     /// `gcd` だと `7200`（2時間という単位）になってしまい、受け取り側が解釈しづらい。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn adjacent_hours_are_written_as_hours() {
         use crate::{Interval, SingleId, SpatialIdSet};
@@ -461,7 +462,6 @@ mod tests {
     }
 
     /// 値なしコレクション（Set）でも暦の単位で書き出され、内容が往復する。
-    #[cfg(feature = "temporal_id")]
     #[test]
     fn round_trips_temporal_through_a_set() {
         use crate::{SingleId, SpatialIdSet};

@@ -1,36 +1,30 @@
 import type { FlexId } from "../../spatial-id/flexId.js";
 import type { RangeId } from "../../spatial-id/rangeId.js";
-import type { SingleId } from "../../spatial-id/singleId.js";
 import type { SpatialId } from "../../spatial-id/spatialId.js";
 import { AllowedIntervals } from "../../time/allowedIntervals.js";
 import { SpatialIdIter } from "../iter.js";
-import {
-  decodeEntries,
-  decodeIds,
-  decodeSingleIds,
-  encodeId,
-  encodeIntervals,
-  type RawMap,
-  RawOwner,
-  wasm,
-} from "../raw.js";
+import { encodeId, type RawMap, RawOwner, wasm } from "../raw.js";
 import {
   decodeJsonMap,
   encodeJsonDocument,
   encodeJsonEntry,
   type SpatialIdJson,
 } from "./json.js";
+import type { SpatialIdSet } from "./spatialIdSet.js";
 
 /**
- * {@link SpatialIdMap} と {@link query!Query} の値として持てるプリミティブ型。
+ * {@link SpatialIdMap} と {@link query!Query} の値として持てる型。
+ *
+ * Rust 版の DiskValue のうち、JS のプリミティブで表せるものに限る。
+ * `number` は安全な整数（`Number.isSafeInteger`）だけを持て、`undefined` は Rust の `()` にあたる。
  */
-export type SpatialIdValue = number | string | boolean | null | undefined;
+export type SpatialIdValue = number | string | boolean | undefined;
 
 /**
  * 時空間 ID の場所ごとに値を持つマップ。
  *
- * 値には {@link SpatialIdValue}（`number`・`string`・`boolean`・`null`・`undefined`）を入れられる。
- * 値は `===` で比べ、同じ値を持つ隣り合った場所は1つにまとめて持つ。`NaN` は自身と等しくないので、`NaN` 同士はまとまらない。
+ * 値には {@link SpatialIdValue}（安全な整数の `number`・`string`・`boolean`・`undefined`）を入れられる。
+ * 値は `===` で比べ、同じ値を持つ隣り合った場所は1つにまとめて持つ。
  */
 export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
   implements Iterable<[RangeId, V]>, Disposable
@@ -56,6 +50,13 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
     entries?: Iterable<readonly [SpatialId, V]>,
   ): SpatialIdMap<V> {
     return new SpatialIdMap(entries);
+  }
+
+  /** `set` の各場所に `undefined` を入れたマップを作る。`set` は変わらない。 */
+  public static from(set: SpatialIdSet): SpatialIdMap<undefined> {
+    // 公開型に RawSet を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
+    // biome-ignore lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない
+    return SpatialIdMap.wrap(wasm().SpatialIdMap.fromSet(set["owner"].raw));
   }
 
   /**
@@ -116,46 +117,6 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
   }
 
   /**
-   * 時間方向に隣り合う同じ値の ID をつなげた {@link RangeId} を、値と組にして返す。空間の解像度は変えない。
-   *
-   * `allowedIntervals` を省くと、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1Segmentになる。
-   * {@link time!AllowedIntervals} を渡すと、その候補のうち区間を割り切る最も粗い単位で表す。
-   */
-  public reconstructedTimeRanges(
-    allowedIntervals?: AllowedIntervals,
-  ): [RangeId, V][] {
-    return decodeEntries(
-      this.owner.raw.reconstructedTimeRanges(encodeIntervals(allowedIntervals)),
-      decodeIds,
-    );
-  }
-
-  /** {@link SpatialIdMap.reconstructedTimeRanges} を、マップ全体の最大ズームレベルにそろえた {@link SingleId} に展開して返す。 */
-  public flatSingleIds(allowedIntervals?: AllowedIntervals): [SingleId, V][] {
-    return decodeEntries(
-      this.owner.raw.flatSingleIds(encodeIntervals(allowedIntervals)),
-      decodeSingleIds,
-    );
-  }
-
-  /** 和を新しく作る。両方に値がある場所は、このマップの値を使う。 */
-  public union<W extends SpatialIdValue>(
-    other: SpatialIdMap<W>,
-  ): SpatialIdMap<V | W> {
-    return SpatialIdMap.wrap(this.owner.raw.union(other.owner.raw));
-  }
-
-  /** `other` にも値がある場所だけを残し、このマップの値を使ったマップを新しく作る。 */
-  public intersection(other: SpatialIdMap<SpatialIdValue>): SpatialIdMap<V> {
-    return SpatialIdMap.wrap(this.owner.raw.intersection(other.owner.raw));
-  }
-
-  /** `other` に値がある場所を取り除いたマップを新しく作る。 */
-  public difference(other: SpatialIdMap<SpatialIdValue>): SpatialIdMap<V> {
-    return SpatialIdMap.wrap(this.owner.raw.difference(other.owner.raw));
-  }
-
-  /**
    * `for...of` で取り出せる組の数。
    *
    * 内部では同じ値を持つ隣り合った場所をまとめて持つので、挿入した回数とは一致しない。
@@ -174,9 +135,15 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
     this.owner.raw.clear();
   }
 
-  /** マップの中身を返す。{@link SpatialIdIter.flexIds} で、内部で持つ {@link FlexId} のまま受け取れる。 */
-  public iter(): SpatialIdIter<[FlexId, V]> {
-    return new SpatialIdIter(this.owner.raw.entries());
+  /**
+   * マップの中身を返す。{@link SpatialIdIter.flexIds} で、内部で持つ {@link FlexId} のまま受け取れる。
+   * {@link SpatialIdIter.timeInterval} で、時間方向に隣り合う同じ値を結合した列に切り替えられる。
+   */
+  public iter(): SpatialIdIter<[FlexId, V], true> {
+    return new SpatialIdIter(
+      () => this.owner.raw.entries(),
+      (allowed) => this.owner.raw.timeInterval(allowed),
+    );
   }
 
   /** マップの中身を {@link RangeId} と値の組で返す。最初の組を取り出した時点の中身を返す。 */
@@ -193,16 +160,17 @@ export class SpatialIdMap<V extends SpatialIdValue = SpatialIdValue>
   public toJSON(): SpatialIdJson<V> {
     const value: V[] = [];
     const refs = new Map<V, number>();
-    const ids = this.reconstructedTimeRanges(AllowedIntervals.calendar()).map(
-      ([id, v]) => {
-        let ref = refs.get(v);
-        if (ref === undefined) {
-          ref = value.push(v) - 1;
-          refs.set(v, ref);
-        }
-        return encodeJsonEntry(id, ref);
-      },
-    );
+    const ids = [];
+    for (const [id, v] of this.iter().timeInterval(
+      AllowedIntervals.calendar(),
+    )) {
+      let ref = refs.get(v);
+      if (ref === undefined) {
+        ref = value.push(v) - 1;
+        refs.set(v, ref);
+      }
+      ids.push(encodeJsonEntry(id, ref));
+    }
     return encodeJsonDocument({ name: "", value, ids });
   }
 

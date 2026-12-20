@@ -24,7 +24,7 @@ macro_rules! doc_image {
         concat!(
             "\n\n[",
             $label,
-            "]: https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/v",
+            "]: https://raw.githubusercontent.com/AirBee-Project/spatial-id/v",
             env!("CARGO_PKG_VERSION"),
             "/",
             $path
@@ -44,11 +44,21 @@ pub mod time;
 #[cfg(any(doc, doctest))]
 pub mod _tutorial;
 
+// derive マクロが生成するコードから参照する。公開 API ではない
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::collection::format::sealed::Sealed;
+    pub use alloc::{string::String, vec};
+}
+
+// derive マクロが生成する ::spatial_id のパスを、このクレートの内部でも解決させる
+extern crate self as spatial_id;
+
 pub use error::Error;
-#[cfg(any(feature = "disk", feature = "http"))]
 pub use error::StorageError;
 pub use id::{
-    FlexId, IntoRange, RangeId, Side, SingleId, SpatialId, SpatialIdError, Zoom, ZoomLevel,
+    FlexId, IntoRange, IntoSpatialIds, RangeId, Side, SingleId, SpatialId, SpatialIdError, Zoom,
+    ZoomLevel,
 };
 
 #[allow(unused_imports)]
@@ -71,8 +81,7 @@ pub(crate) use id::relative_flex_id::RelativeFlexId;
 pub(crate) use id::*;
 #[allow(unused_imports)]
 pub(crate) use query::{
-    CancellationToken, IntoTargets, Query, QueryOutput, SafeValue, Source, merge_policy,
-    merge_policy::MergePolicy,
+    Query, QueryOutput, SafeValue, Source, merge_policy, merge_policy::MergePolicy,
 };
 #[allow(unused_imports)]
 pub(crate) use time::{AllowedIntervals, Interval};

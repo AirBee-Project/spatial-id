@@ -1,6 +1,19 @@
 use super::{TempFile, entries, mem_entries};
+use crate::collection::{DiskValue, ValueType};
 use crate::collection::{disk::SpatialIdMap as DiskMap, mem::SpatialIdMap as MemMap};
 use crate::{Error, SingleId, StorageError};
+
+/// 開いているファイルは、ほかのハンドルから開けない。
+#[compio::test]
+async fn rejects_locked_file() {
+    let file = TempFile::new();
+    let map = DiskMap::<u8>::open(&file.0).await.unwrap();
+    assert!(matches!(
+        DiskMap::<u8>::open(&file.0).await,
+        Err(Error::Storage(StorageError::Locked))
+    ));
+    map.close().await.unwrap();
+}
 
 /// abort は最後のコミット以降の変更を捨て、そのあとの変更とコミットは続けられる。
 #[compio::test]
@@ -22,7 +35,7 @@ async fn abort_discards_changes_after_last_commit() {
     disk.insert(b, 3).await.unwrap();
     disk.clear();
     disk.abort();
-    assert_eq!(entries(&disk), mem_entries(&committed));
+    assert_eq!(entries(&disk).await, mem_entries(&committed));
 
     disk.insert(b, 3).await.unwrap();
     committed.insert(b, 3);
@@ -30,7 +43,7 @@ async fn abort_discards_changes_after_last_commit() {
     disk.close().await.unwrap();
 
     let reopened = DiskMap::<u32>::open(&file.0).await.unwrap();
-    assert_eq!(entries(&reopened), mem_entries(&committed));
+    assert_eq!(entries(&reopened).await, mem_entries(&committed));
     reopened.close().await.unwrap();
 }
 
@@ -61,7 +74,7 @@ async fn stats_count_io_and_file_size_until_compact() {
     assert_eq!(std::fs::metadata(&file.0).unwrap().len(), compacted);
 }
 
-/// 別の値の型で作ったファイルは Incompatible で開けない。
+/// 別の値の型で作ったファイルは ValueTypeMismatch で開けない。
 #[compio::test]
 async fn rejects_file_of_other_value_type() {
     let file = TempFile::new();
@@ -74,7 +87,85 @@ async fn rejects_file_of_other_value_type() {
 
     assert!(matches!(
         DiskMap::<u64>::open(&file.0).await,
+        Err(Error::Storage(StorageError::ValueTypeMismatch {
+            expected: ValueType::Uint64,
+            found: ValueType::String,
+        }))
+    ));
+}
+
+#[derive(Debug, Clone, PartialEq, DiskValue)]
+#[disk_value(rename_all = "lowercase")]
+enum Risk {
+    Low,
+    High,
+}
+
+/// バリアントの並びが違う列挙型。
+#[derive(Debug, Clone, PartialEq, DiskValue)]
+#[disk_value(rename_all = "lowercase")]
+enum ReorderedRisk {
+    High,
+    Low,
+}
+
+/// [`Risk`] にバリアントを足した列挙型。
+#[derive(Debug, Clone, PartialEq, DiskValue)]
+#[disk_value(rename_all = "lowercase")]
+enum ExtendedRisk {
+    Medium,
+    High,
+    Low,
+}
+
+/// 列挙型の値はバリアントの名前で読み書きするので、並びが違う型やバリアントを足した型でも開ける。
+/// ファイルの一覧は作ったときから変わらないので、足したバリアントは書けない。
+/// ファイルにあるバリアントを持たない型では開けない。
+#[compio::test]
+async fn enum_matches_variants_by_name() {
+    let file = TempFile::new();
+    let a = SingleId::new(12, 0, 10, 20).unwrap();
+    let b = SingleId::new(12, 0, 11, 20).unwrap();
+    let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    disk.insert(a, Risk::High).await.unwrap();
+    disk.insert(b, Risk::Low).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+
+    let disk = DiskMap::<ReorderedRisk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<ReorderedRisk>::new();
+    expected.insert(a, ReorderedRisk::High);
+    expected.insert(b, ReorderedRisk::Low);
+    assert_eq!(entries(&disk).await, mem_entries(&expected));
+    disk.close().await.unwrap();
+
+    let mut disk = DiskMap::<ExtendedRisk>::open(&file.0).await.unwrap();
+    assert!(matches!(
+        disk.insert(a, ExtendedRisk::Medium).await,
         Err(Error::Storage(StorageError::Incompatible))
+    ));
+    disk.insert(b, ExtendedRisk::High).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.compact().await.unwrap();
+    disk.close().await.unwrap();
+
+    let disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    let mut expected = MemMap::<Risk>::new();
+    expected.insert(a, Risk::High);
+    expected.insert(b, Risk::High);
+    assert_eq!(entries(&disk).await, mem_entries(&expected));
+    disk.close().await.unwrap();
+
+    let extended = TempFile::new();
+    let mut disk = DiskMap::<ExtendedRisk>::open(&extended.0).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+    assert!(matches!(
+        DiskMap::<Risk>::open(&extended.0).await,
+        Err(Error::Storage(StorageError::ValueTypeMismatch {
+            expected: ValueType::Enum(e),
+            found: ValueType::Enum(f),
+        })) if e == ["low", "high"] && f == ["medium", "high", "low"]
     ));
 }
 
@@ -102,5 +193,28 @@ async fn reads_pages_in_few_round_trips() {
     assert!(
         round_trips * 4 < page_reads,
         "{round_trips} 回で {page_reads} ページ"
+    );
+}
+
+/// ValueType::from_disk はファイルに記録された値の型だけを返し、存在しないファイルは作らずに失敗する。
+#[compio::test]
+async fn value_type_from_disk_reads_header_without_creating() {
+    let file = TempFile::new();
+    let missing = file.0.with_extension("missing");
+    assert!(matches!(
+        ValueType::from_disk(&missing).await,
+        Err(Error::Storage(StorageError::Io {
+            kind: std::io::ErrorKind::NotFound,
+            ..
+        }))
+    ));
+    assert!(!missing.exists());
+
+    let mut disk = DiskMap::<Risk>::open(&file.0).await.unwrap();
+    disk.commit().await.unwrap();
+    disk.close().await.unwrap();
+    assert_eq!(
+        ValueType::from_disk(&file.0).await.unwrap(),
+        ValueType::Enum(vec!["low".into(), "high".into()])
     );
 }

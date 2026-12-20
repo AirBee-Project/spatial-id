@@ -1,8 +1,9 @@
-//! spatial-id-rs の `SpatialIdSet` と `SpatialIdMap` を JS から使えるようにする。
+//! spatial-id の `SpatialIdSet` と `SpatialIdMap` を JS から使えるようにする。
 //!
 //! 空間 ID は数値列でやりとりする。形式は [`codec`] にある。
 
 mod codec;
+mod geometry;
 mod http;
 mod map;
 mod query;
@@ -13,7 +14,8 @@ mod value;
 #[global_allocator]
 static ALLOCATOR: talc::wasm_sharded::ShardedTalc = talc::wasm_sharded::ShardedTalc::new();
 
-pub use http::{HttpSpatialIdMap, HttpSpatialIdSet};
+pub use geometry::*;
+pub use http::HttpSpatialIdMap;
 pub use map::SpatialIdMap;
 pub use query::Query;
 pub use set::SpatialIdSet;

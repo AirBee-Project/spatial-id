@@ -1,6 +1,7 @@
 use super::TempFile;
 use crate::RangeId;
 use crate::collection::{disk::SpatialIdMap as DiskMap, mem::SpatialIdMap as MemMap};
+use futures_util::TryStreamExt;
 
 /// iter の flex_ids と single_ids は、メモリ版の同名の切り替えと同じ要素を同じ順に返す。
 #[compio::test]
@@ -17,11 +18,11 @@ async fn iter_switches_match_mem_map() {
         mem.insert(id, value as u32);
     }
 
-    let flex: Vec<_> = disk.iter().flex_ids().collect::<Result<_, _>>().unwrap();
+    let flex: Vec<_> = disk.iter().flex_ids().try_collect().await.unwrap();
     let mem_flex: Vec<_> = mem.iter().flex_ids().map(|(id, &v)| (id, v)).collect();
     assert_eq!(flex, mem_flex);
 
-    let singles: Vec<_> = disk.iter().single_ids().collect::<Result<_, _>>().unwrap();
+    let singles: Vec<_> = disk.iter().single_ids().try_collect().await.unwrap();
     let mem_singles: Vec<_> = mem.iter().single_ids().map(|(id, &v)| (id, v)).collect();
     assert_eq!(singles, mem_singles);
     disk.close().await.unwrap();

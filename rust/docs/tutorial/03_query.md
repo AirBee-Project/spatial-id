@@ -1,6 +1,6 @@
 # Query の基本
 
-`SpatialIdSet` と `SpatialIdMap` は [`Source`](crate::query::Source) トレイトを実装していて、`query()` で Query を始められる。
+`SpatialIdMap` は [`Source`](crate::query::Source) トレイトを実装していて、`query()` で Query を始められる。
 演算をつないだあと、`get` で評価する範囲を指定し、`collect` で結果を受け取る。
 
 ```rust
@@ -14,14 +14,14 @@ map.insert(SingleId::new(20, 9, 931389, 412900)?, 30);
 map.insert(SingleId::new(20, 9, 931390, 412900)?, 80);
 map.insert(SingleId::new(20, 9, 931391, 412900)?, 100);
 
-// 値が 50 以上の部分だけを残す
-let high: SpatialIdMap<_> = map
+// X 方向へ 1 セル平行移動する
+let shifted: SpatialIdMap<_> = map
     .query()
-    .filter_values(|v| *v >= 50)
+    .shift_x(20, 1)
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, v) in high.flat_single_ids(None) {
+for (id, v) in shifted.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -29,8 +29,9 @@ for (id, v) in high.flat_single_ids(None) {
 ```
 
 ```console
-(20/9/931390/412900, 80),
-(20/9/931391/412900, 100),
+(20/9/931390/412900, 30),
+(20/9/931391/412900, 80),
+(20/9/931392/412900, 100),
 ```
 
 `query()` は元のコレクションを消費する。元のデータを残しておきたいときは、`map.clone().query()` のように複製してから始める。
@@ -51,7 +52,7 @@ for (id, v) in high.flat_single_ids(None) {
 # map.insert(SingleId::new(20, 9, 931391, 412900)?, 100);
 let target = SingleId::new(20, 9, 931390, 412900)?;
 let part: SpatialIdMap<_> = map.query().get(target).collect::<Result<_, _>>()?;
-for (id, v) in part.flat_single_ids(None) {
+for (id, v) in part.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -62,11 +63,11 @@ for (id, v) in part.flat_single_ids(None) {
 (20/9/931390/412900, 80),
 ```
 
-評価は結果を読み出すときに始まり、読んだ分だけ進む。途中で止めたいときは [`get_cancellable`](crate::query::Query::get_cancellable) を使う。
+評価は結果を読み出すときに始まり、読んだ分だけ進む。途中で止めたいときは読むのをやめる。[`Stream`](futures_util::Stream) として読んでいるときは drop する。
 
 # 単項演算
 
-1つの Query に対して平行移動・押し出し・集約・絞り込みなどを行う演算である。
+1つの Query に対して平行移動・押し出し・減衰・集約を行う演算である。
 
 ## `shift_*`
 
@@ -83,7 +84,7 @@ map.insert(SingleId::new(20, 9, 931389, 412900)?, 30);
 // ズームレベル 20 で東に2個ずらす
 let moved: SpatialIdMap<_> = map.query().shift_x(20, 2).get(..).collect::<Result<_, _>>()?;
 
-for (id, _) in moved.flat_single_ids(None) {
+for (id, _) in moved.iter().single_ids() {
     println!("{id},");
 }
 # Ok(())
@@ -119,7 +120,7 @@ let extruded: SpatialIdMap<_> = map
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, _) in extruded.flat_single_ids(None) {
+for (id, _) in extruded.iter().single_ids() {
     println!("{id},");
 }
 # Ok(())
@@ -159,7 +160,7 @@ let spread: SpatialIdMap<_> = map
     .get(..)
     .collect::<Result<_, _>>()?;
 
-let values: Vec<u32> = spread.flat_single_ids(None).map(|(_, v)| *v).collect();
+let values: Vec<u32> = spread.iter().single_ids().map(|(_, v)| *v).collect();
 println!("{values:?}");
 # Ok(())
 # }
@@ -171,9 +172,9 @@ println!("{values:?}");
 
 ![値 100 の板（左）から、X 方向へ値を減らしながら広げた例（右）。赤ほど値が大きい][query_falloff_x]
 
-## `zoom_out`
+## `zoom_out_fxy`
 
-ズームレベルを下げて、細かいデータを粗くまとめる。
+空間3軸（F・X・Y）のズームレベルを下げて、細かいデータを粗くまとめる。
 1つの親にまとまる値は `MergePolicy` で1つにする。
 
 ```rust
@@ -190,11 +191,11 @@ map.insert(SingleId::new(20, 9, 931391, 412900)?, 100);
 // 2つは同じ親に入るので、大きいほうの 100 が残る
 let coarse: SpatialIdMap<_> = map
     .query()
-    .zoom_out(19, Max)
+    .zoom_out_fxy(19, Max)
     .get(..)
     .collect::<Result<_, _>>()?;
 
-for (id, v) in coarse.flat_single_ids(None) {
+for (id, v) in coarse.iter().single_ids() {
     println!("({id}, {v}),");
 }
 # Ok(())
@@ -209,7 +210,7 @@ for (id, v) in coarse.flat_single_ids(None) {
 
 # 二項演算
 
-2つの Query を組み合わせる演算として、`merge`・`intersection`・`difference` がある。
+2つの Query を組み合わせる演算として `merge` がある。
 `merge` は2つを重ね合わせ、重なった部分の値を `MergePolicy` で1つにする。
 
 ```rust
@@ -229,7 +230,7 @@ b.insert(SingleId::new(20, 9, 931390, 412900)?, 5);
 // 重なった 931390 は 80 + 5 = 85 になる
 let merged: SpatialIdMap<_> = a.query().merge(b, Sum).get(..).collect::<Result<_, _>>()?;
 
-let values: Vec<u32> = merged.flat_single_ids(None).map(|(_, v)| *v).collect();
+let values: Vec<u32> = merged.iter().single_ids().map(|(_, v)| *v).collect();
 println!("{values:?}");
 # Ok(())
 # }
@@ -241,11 +242,7 @@ println!("{values:?}");
 
 `merge` の引数にはコレクションをそのまま渡しても、別の Query を渡してもよい。
 
-| `merge` | `intersection` | `difference` |
-| :---: | :---: | :---: |
-| ![merge][query_merge] | ![intersection][query_intersection] | ![difference][query_difference] |
-
-図は、青の A と橙の B（各図の左）を合成した結果（右）である。
+![青の A と橙の B（左）を merge で合成した結果（右）][query_merge]
 
 ## `MergePolicy`
 
@@ -296,10 +293,10 @@ let bldg_risk = bldg
 
 let risk: SpatialIdMap<_> = bldg_risk
     .merge(tran_risk, Max)
-    .zoom_out(23, Average)
-    .filter_values(|v| (0..100).contains(v))
+    .zoom_out_fxy(23, Average)
     .get(..)
-    .collect::<Result<_, _>>()?;
+    .collect::<Result<SpatialIdMap<_>, _>>()?
+    .filter_range(0..100);
 
 std::fs::write("riskmap.json", serde_json::to_string(&risk)?)?;
 # Ok(())

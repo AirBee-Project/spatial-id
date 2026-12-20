@@ -3,7 +3,7 @@ mod ref_page;
 mod skip;
 mod value;
 
-pub(crate) use self::value::EncodedValue;
+pub(crate) use self::value::{EncodedValue, ValueCodec};
 use self::{branch::RawBranch, ref_page::RawRefPage, skip::RawLongSkip, skip::RawShortSkip};
 use crate::collection::format::PageId;
 use crate::id::dimension::{Dimension, DimensionSet};

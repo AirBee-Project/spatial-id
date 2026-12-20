@@ -95,9 +95,9 @@ describe("RangeId（FlexIdイテレータとしての展開）", () => {
 
     const covered = new Set<string>();
     for (const f of flexes) {
-      const [fLo, fHi] = widenAxis(f.fZoomLevel, f.fIndex);
-      const [xLo, xHi] = widenAxis(f.xZoomLevel, f.xIndex);
-      const [yLo, yHi] = widenAxis(f.yZoomLevel, f.yIndex);
+      const [fLo, fHi] = widenAxis(f.fZoomlevel, f.fIndex);
+      const [xLo, xHi] = widenAxis(f.xZoomlevel, f.xIndex);
+      const [yLo, yHi] = widenAxis(f.yZoomlevel, f.yIndex);
       for (let fv = fLo; fv <= fHi; fv++) {
         for (let xv = xLo; xv <= xHi; xv++) {
           for (let yv = yLo; yv <= yHi; yv++) {
@@ -120,7 +120,7 @@ describe("RangeId（FlexIdイテレータとしての展開）", () => {
 
     const seconds = new Set<number>();
     for (const f of flexes) {
-      const width = 2 ** (35 - f.tZoomLevel);
+      const width = 2 ** (35 - f.tZoomlevel);
       const start = f.tIndex * width;
       for (let s = start; s < start + width; s++) seconds.add(s);
     }
@@ -141,7 +141,7 @@ describe("SingleId・RangeId・FlexId の相互変換", () => {
   });
 
   it("FlexIdの時間Segmentは、RangeId上の等価なIntervalへ対応する", () => {
-    const flex = FlexId.create(3, 1, 3, 1, 3, 1).withTimeSegment(25, 7); // 2^(35-25)=1024秒
+    const flex = FlexId.create(3, 1, 3, 1, 3, 1).timeWithSegment(25, 7); // 2^(35-25)=1024秒
     const range = flex.toRangeId();
     expect(range.i.seconds()).toBe(1024);
     expect(range.t).toEqual([7, 7]);
@@ -244,5 +244,29 @@ describe("RangeId.parse（文字列からの復元）", () => {
   it("範囲外の値を含む文字列は該当の検証エラーを投げる", () => {
     expect(() => RangeId.parse("68/-3:6/8:9/5:10")).toThrow(SpatialIdError);
     expect(() => RangeId.parse("4/-3:29/8:9/5:10")).toThrow(SpatialIdError);
+  });
+});
+
+describe("RangeId.spatialChildrenAtZoom", () => {
+  it("空間を細かいズームの子の範囲に広げ、時間は残す", () => {
+    const id = RangeId.create(5, [-3, 29], [8, 9], [5, 10]).timeWith(3600, 7);
+    const children = id.spatialChildrenAtZoom(6);
+    expect(children.toString()).toBe(
+      RangeId.create(6, [-6, 59], [16, 19], [10, 21])
+        .timeWith(3600, 7)
+        .toString(),
+    );
+    expect(id.spatialChildrenAtZoom(5)).toBe(id);
+  });
+
+  it("浅いズームと範囲外のズームでは例外を投げる", () => {
+    const id = RangeId.create(5, 0, 0, 0);
+    expect(() => id.spatialChildrenAtZoom(4)).toThrow(SpatialIdError);
+    expect(() => id.spatialChildrenAtZoom(99)).toThrow(SpatialIdError);
+    for (const z of [-1, 4.5]) {
+      expect(() => id.spatialChildrenAtZoom(z)).toThrow(
+        expect.objectContaining({ info: { kind: "ZOutOfRange", z } }),
+      );
+    }
   });
 });

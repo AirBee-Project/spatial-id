@@ -8,6 +8,6 @@ pub(crate) mod set;
 mod set;
 mod traits;
 
-pub use self::core::IntoIter;
+pub use self::core::{IntoIter, Iter};
 pub use map::SpatialIdMap;
 pub use set::SpatialIdSet;

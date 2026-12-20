@@ -43,11 +43,9 @@ const range = RangeId.create(24, [0, 3], [14900274, 14900277], [6602553, 6602555
 const temporal = SingleId.create(12, 0, 3638, 1614).timeWith(1800, 809712);
 ```
 
-Rust 版では時間を扱うかどうかを `temporal_id` feature で切り替えます。
-
 ## 図形から空間IDへの高精度な変換
 
-![球と、それが覆う空間ID](https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/sphere_cover.jpg)
+![球と、それが覆う空間ID](https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/sphere_cover.jpg)
 
 **Rust**
 
@@ -74,19 +72,19 @@ Rust 版ではほかの図形も同じように変換できます。
 
 |                      `Coordinate`                      |                         `Line`                         |
 | :----------------------------------------------------: | :----------------------------------------------------: |
-|  <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/point_cover.jpg" width="360">   |   <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/line_cover.jpg" width="360">   |
+|  <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/point_cover.jpg" width="360">   |   <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/line_cover.jpg" width="360">   |
 |                     **`Triangle`**                     |                     **`Polygon`**                      |
-| <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/triangle_cover.jpg" width="360"> | <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/polygon_cover.jpg" width="360">  |
+| <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/triangle_cover.jpg" width="360"> | <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/polygon_cover.jpg" width="360">  |
 |                      **`Solid`**                       |                     **`Cylinder`**                     |
-|  <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/solid_cover.jpg" width="360">   | <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/cylinder_cover.jpg" width="360"> |
+|  <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/solid_cover.jpg" width="360">   | <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/cylinder_cover.jpg" width="360"> |
 |                       **`Tube`**                       |                 **`geojson::GeoJson`**                 |
-|   <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/tube_cover.jpg" width="360">   | <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/geojson_cover.jpg" width="360">  |
+|   <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/tube_cover.jpg" width="360">   | <img src="https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/geojson_cover.jpg" width="360">  |
 
 ## 時空間データの加工
 
 例えば、道路と建物のリスク値を、それぞれ押し出して拡散させ、1枚のリスクマップに重ね合わせることができます。
 
-![Query の処理の流れ](https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/riskmap_flow.jpg)
+![Query の処理の流れ](https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/riskmap_flow.jpg)
 
 **Rust**
 
@@ -105,8 +103,7 @@ let bldg_risk = bldg
 
 let risk = bldg_risk
     .merge(tran_risk, Max)
-    .zoom_out(23, Average)
-    .filter_values(|v| (0..100).contains(v))
+    .zoom_out_fxy(23, Average)
     .get(..)
     .collect::<Result<SpatialIdMap<_>, _>>()?;
 ```
@@ -114,26 +111,28 @@ let risk = bldg_risk
 **TypeScript**
 
 ```ts
-import { Query } from "@airbee-project/spatial-id/query";
+// query() は query を読み込むと各コレクションに加わる
+import "@airbee-project/spatial-id/query";
 
-const tranRisk = Query.from(tran)
+const tranRisk = tran
+  .query()
   .extrudeF(25, 0, 50, "max")
   .falloffX(25, 10, "max", { pattern: "quadraticIn" })
   .falloffY(25, 10, "max", { pattern: "quadraticIn" });
 
-const bldgRisk = Query.from(bldg)
+const bldgRisk = bldg
+  .query()
   .extrudeF(25, 0, 50, "max")
   .falloffX(25, 10, "max", { pattern: "quadraticIn" })
   .falloffY(25, 10, "max", { pattern: "quadraticIn" });
 
 const risk = bldgRisk
   .merge(tranRisk, "max")
-  .zoomOut(23, "average")
-  .filterValues((v) => v >= 0 && v < 100)
+  .zoomOutFxy(23, "average")
   .toMap();
 ```
 
-![道路と建物のリスク値から作ったドローンリスクマップ](https://raw.githubusercontent.com/AirBee-Project/spatial-id-rs/main/docs/images/riskmap_result.jpg)
+![道路と建物のリスク値から作ったドローンリスクマップ](https://raw.githubusercontent.com/AirBee-Project/spatial-id/main/docs/images/riskmap_result.jpg)
 
 
 ## インストール
@@ -147,7 +146,6 @@ spatial-id = "0.1"
 
 - `std`（デフォルト）: 標準ライブラリを使う
 - `rayon`（デフォルト）: 並列実行
-- `temporal_id`（デフォルト）: 時空間ID。無効にすると空間IDのみ
 - `unstable`: PLATEAU の CityGML や基盤地図情報の数値標高モデルからの変換など、破壊的変更があり得る API
 - `random`: ランダムな空間IDの生成
 - `geojson`: GeoJSON からの変換（`std` と `unstable` も有効になる）
@@ -157,6 +155,14 @@ spatial-id = "0.1"
 ### TypeScript
 
 GitHub Releases の tarball からインストールし、モジュールごとのサブパスから import します。
+
+最新の `main` を使う場合は、`ts-dist` ブランチを直接指定してインストールできます。
+
+```bash
+bun add github:AirBee-Project/spatial-id#ts-dist
+# または
+npm install github:AirBee-Project/spatial-id#ts-dist
+```
 
 ## ライセンス
 

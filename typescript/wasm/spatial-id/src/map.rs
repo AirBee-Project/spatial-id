@@ -1,10 +1,11 @@
 use crate::codec::{decode, decode_intervals, encode_entries};
+use crate::set::SpatialIdSet;
 use crate::value::Value;
 use js_sys::Array;
 use spatial_id::collection::mem::SpatialIdMap as Map;
 use wasm_bindgen::prelude::*;
 
-/// 値は JS のプリミティブ（`number | string | boolean | null | undefined`）を保持し、JS の `===` で比べる。
+/// 値は [`Value`] で持つ。
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct SpatialIdMap(pub(crate) Map<Value>);
@@ -16,12 +17,23 @@ impl SpatialIdMap {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = fromSet)]
+    pub fn from_set(set: &SpatialIdSet) -> SpatialIdMap {
+        Self(
+            set.0
+                .iter()
+                .flex_ids()
+                .map(|id| (id, Value::Empty))
+                .collect(),
+        )
+    }
+
     pub fn insert(
         &mut self,
         id: &[f64],
         #[wasm_bindgen(unchecked_param_type = "unknown")] value: JsValue,
     ) -> Result<(), JsValue> {
-        self.0.insert(decode(id)?, Value::try_from(&value)?);
+        self.0.insert(decode(id)?, crate::value::from_js(&value)?);
         Ok(())
     }
 
@@ -63,38 +75,12 @@ impl SpatialIdMap {
         ))
     }
 
-    #[wasm_bindgen(
-        js_name = reconstructedTimeRanges,
-        unchecked_return_type = "[Float64Array, unknown[]]"
-    )]
-    pub fn reconstructed_time_ranges(
-        &self,
-        allowed_intervals: Option<Vec<f64>>,
-    ) -> Result<Array, JsError> {
+    #[wasm_bindgen(js_name = timeInterval, unchecked_return_type = "[Float64Array, unknown[]]")]
+    pub fn time_interval(&self, allowed_intervals: Vec<f64>) -> Result<Array, JsError> {
         let allowed_intervals = decode_intervals(allowed_intervals)?;
         Ok(encode_entries(
-            self.0.reconstructed_time_ranges(allowed_intervals.as_ref()),
+            self.0.iter().time_interval(&allowed_intervals),
         ))
-    }
-
-    #[wasm_bindgen(js_name = flatSingleIds, unchecked_return_type = "[Float64Array, unknown[]]")]
-    pub fn flat_single_ids(&self, allowed_intervals: Option<Vec<f64>>) -> Result<Array, JsError> {
-        let allowed_intervals = decode_intervals(allowed_intervals)?;
-        Ok(encode_entries(
-            self.0.flat_single_ids(allowed_intervals.as_ref()),
-        ))
-    }
-
-    pub fn union(&self, other: &SpatialIdMap) -> SpatialIdMap {
-        Self(self.0.union(&other.0))
-    }
-
-    pub fn intersection(&self, other: &SpatialIdMap) -> SpatialIdMap {
-        Self(self.0.intersection(&other.0))
-    }
-
-    pub fn difference(&self, other: &SpatialIdMap) -> SpatialIdMap {
-        Self(self.0.difference(&other.0))
     }
 
     pub fn count(&self) -> usize {

@@ -148,7 +148,10 @@ where
     F: FnMut(Option<&'a Feature>) -> V,
 {
     use rayon::prelude::*;
-    let later_wins = |a: SpatialIdMap<V>, b: SpatialIdMap<V>| b.union(&a);
+    let later_wins = |mut a: SpatialIdMap<V>, b: SpatialIdMap<V>| {
+        a.merge_with(&b, |_, rhs| rhs.clone());
+        a
+    };
 
     match geojson {
         GeoJson::Geometry(geometry) => {

@@ -42,7 +42,7 @@ impl SpatialId for SingleId {
     /// let mut id = SingleId::new(4, 6, 9, 10).unwrap();
     /// assert_eq!(id.f(), 6);
     ///
-    /// let _ = id.move_f(-10).unwrap();
+    /// let _ = id.shift_f(-10).unwrap();
     /// assert_eq!(id.f(), -4);
     /// ```
     ///
@@ -53,9 +53,9 @@ impl SpatialId for SingleId {
     /// # use spatial_id::SpatialIdError;
     /// let mut id = SingleId::new(4, 6, 9, 10).unwrap();
     /// assert_eq!(id.f(), 6);
-    /// assert_eq!(id.move_f(50), Err(SpatialIdError::FOutOfRange { z: 4, f: 56 }.into()));
+    /// assert_eq!(id.shift_f(50), Err(SpatialIdError::FOutOfRange { z: 4, f: 56 }.into()));
     /// ```
-    fn move_f(&mut self, by: i32) -> Result<(), Error> {
+    fn shift_f(&mut self, by: i32) -> Result<(), Error> {
         let new = self.f.checked_add(by).ok_or_else(|| {
             Error::from(SpatialIdError::FOutOfRange {
                 f: if by >= 0 { i32::MAX } else { i32::MIN },
@@ -82,7 +82,7 @@ impl SpatialId for SingleId {
     /// let mut id = SingleId::new(4, 6, 9, 10).unwrap();
     /// assert_eq!(id.x(), 9);
     ///
-    /// let _ = id.move_x(-3);
+    /// let _ = id.shift_x(-3);
     /// assert_eq!(id.x(), 6);
     /// ```
     ///
@@ -93,10 +93,10 @@ impl SpatialId for SingleId {
     /// let mut id = SingleId::new(4, 6, 9, 10).unwrap();
     /// assert_eq!(id.x(), 9);
     ///
-    /// let _ = id.move_x(100);
+    /// let _ = id.shift_x(100);
     /// assert_eq!(id.x(), 13);
     /// ```
-    fn move_x(&mut self, by: i32) {
+    fn shift_x(&mut self, by: i32) {
         let max_len = self.z.xy_max() as i64 + 1;
         let new = (self.x as i64 + by as i64).rem_euclid(max_len);
         self.x = new as u32;
@@ -117,7 +117,7 @@ impl SpatialId for SingleId {
     /// let mut id = SingleId::new(4, 6, 9, 10).unwrap();
     /// assert_eq!(id.y(), 10);
     ///
-    /// let _ = id.move_y(-3).unwrap();
+    /// let _ = id.shift_y(-3).unwrap();
     /// assert_eq!(id.y(), 7);
     /// ```
     ///
@@ -128,9 +128,9 @@ impl SpatialId for SingleId {
     /// # use spatial_id::SpatialIdError;
     /// let mut id = SingleId::new(4, 6, 9, 10).unwrap();
     /// assert_eq!(id.y(), 10);
-    /// assert_eq!(id.move_y(-20), Err(SpatialIdError::YOutOfRange { z: 4, y: 0 }.into()));
+    /// assert_eq!(id.shift_y(-20), Err(SpatialIdError::YOutOfRange { z: 4, y: 0 }.into()));
     /// ```
-    fn move_y(&mut self, by: i32) -> Result<(), Error> {
+    fn shift_y(&mut self, by: i32) -> Result<(), Error> {
         let new = if by >= 0 {
             self.y.checked_add(by as u32).ok_or_else(|| {
                 Error::from(SpatialIdError::YOutOfRange {

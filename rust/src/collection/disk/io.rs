@@ -259,6 +259,44 @@ impl PagedFile {
         Ok(())
     }
 
+    /// 割り当て済みの `pages` をまとめて書く。ファイルの末尾より先なら、ファイルを伸ばす。
+    ///
+    /// 割り当て済みの領域を先に確保し、書き込みをすべて送ってから応答を待つので、各ページの書き込みは並行に進む。
+    pub(crate) async fn write_many(
+        &self,
+        pages: Vec<(PageId, Box<Page>)>,
+    ) -> Result<(), StorageError> {
+        if pages.is_empty() {
+            return Ok(());
+        }
+        debug_assert!(pages.iter().all(|(id, _)| id.0 < self.len()));
+        let len = self.len();
+        self.call(|reply| Request::Allocate { len, reply }).await?;
+        self.page_writes.fetch_add(pages.len() as u64, Relaxed);
+        self.round_trips.fetch_add(1, Relaxed);
+        let responses = pages
+            .iter()
+            .map(|(id, page)| {
+                let (id, page) = (*id, page.clone());
+                self.send(|reply| Request::Write { id, page, reply })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        // 並行に送ったので、途中で失敗してもほかの書き込みは済んでいることがある。
+        // キャッシュをファイルと同じに保つよう、すべての応答を待ち、書けたページはすべて残す
+        let mut result = Ok(());
+        for ((id, page), response) in pages.into_iter().zip(responses) {
+            match Self::receive(response).await {
+                Ok(()) => self.cache().insert(id, page),
+                Err(err) => {
+                    if result.is_ok() {
+                        result = Err(err);
+                    }
+                }
+            }
+        }
+        result
+    }
+
     /// ファイルを先頭の `len` ページに切り詰め、預かっているページを捨てる。
     ///
     /// 切り詰めは永続化を待たない。落ちて切り詰めが消えても、残るのはどこからも辿られないページだけになる。

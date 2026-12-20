@@ -1,6 +1,6 @@
 use crate::SpatialId;
 use crate::time::span::TimeSpan;
-use crate::{FlexId, RangeId, SingleId};
+use crate::{Error, FlexId, RangeId, SingleId, SpatialIdError};
 
 impl From<FlexId> for RangeId {
     fn from(flex_id: FlexId) -> Self {
@@ -46,7 +46,47 @@ impl From<&FlexId> for RangeId {
 // `From<SingleId> for FlexId` は実装しない。[`SingleId`]は仕様通り任意の秒数の時間間隔を
 // 持てる一方、[`FlexId`]はFlexTreeのノードアドレスとして2の冪乗の秒数を持つ`TimeSegment`1個しか持てないため、
 // 両者は1対1に対応しないからである（例: 30分間隔は最大10個の[`FlexId`]へ分解される）。
-// 変換には`flex_ids`を使う（`SingleId::flex_ids`が必要な数の`FlexId`へ分解する）。
+// 1個に収まる場合のみ `TryFrom` で変換でき、一般の変換には `SingleId::flex_ids` を使う。
+
+impl TryFrom<SingleId> for FlexId {
+    type Error = Error;
+
+    fn try_from(single: SingleId) -> Result<Self, Self::Error> {
+        Self::try_from(&single)
+    }
+}
+
+impl TryFrom<&SingleId> for FlexId {
+    type Error = Error;
+
+    fn try_from(single: &SingleId) -> Result<Self, Self::Error> {
+        let mut iter = single.flex_ids();
+        match (iter.next(), iter.next()) {
+            (Some(id), None) => Ok(id),
+            _ => Err(SpatialIdError::NotSingle { target: "FlexId" }.into()),
+        }
+    }
+}
+
+impl TryFrom<RangeId> for FlexId {
+    type Error = Error;
+
+    fn try_from(range: RangeId) -> Result<Self, Self::Error> {
+        Self::try_from(&range)
+    }
+}
+
+impl TryFrom<&RangeId> for FlexId {
+    type Error = Error;
+
+    fn try_from(range: &RangeId) -> Result<Self, Self::Error> {
+        let mut iter = range.flex_ids();
+        match (iter.next(), iter.next()) {
+            (Some(id), None) => Ok(id),
+            _ => Err(SpatialIdError::NotSingle { target: "FlexId" }.into()),
+        }
+    }
+}
 
 /// 木の内部 API が [`FlexId`] の列を受け取れるよう、自身だけを返す。
 impl IntoIterator for FlexId {

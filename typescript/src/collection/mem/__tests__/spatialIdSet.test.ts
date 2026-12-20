@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SpatialIdError } from "../../../spatial-id/error.js";
 import { FlexId } from "../../../spatial-id/flexId.js";
 import { RangeId } from "../../../spatial-id/rangeId.js";
 import { SingleId } from "../../../spatial-id/singleId.js";
@@ -48,7 +49,7 @@ describe("SpatialIdSet の挿入と for...of", () => {
 
   it("2の冪でない時間は分けて持ち、合わせると元の時間になる", () => {
     const id = SingleId.create(4, 3, 2, 1).timeWith(Interval.HOUR, 5);
-    const ranges = [...new SpatialIdSet([id])].map((r) => r.timeRange());
+    const ranges = [...new SpatialIdSet([id])].map((r) => r.secondsRange());
     const total = ranges.reduce((sum, [start, end]) => sum + end - start, 0);
     expect(total).toBe(3600);
     expect(Math.min(...ranges.map(([start]) => start))).toBe(5 * 3600);
@@ -252,32 +253,62 @@ describe("SpatialIdSet の時間方向の読み出し", () => {
     id.timeWith(Interval.HOUR, 1),
   ]);
 
-  it("reconstructedTimeRanges は時間方向につなげる", () => {
-    expect(set.reconstructedTimeRanges().map(String)).toEqual([
+  it("timeInterval は時間方向につなげ、渡した候補の単位で表す", () => {
+    const twoHours = AllowedIntervals.create([Interval.create(7200)]);
+    expect(Array.from(set.iter().timeInterval(twoHours), String)).toEqual([
       "12/0/3638/1614_7200/0",
     ]);
     expect(
-      set.reconstructedTimeRanges(AllowedIntervals.calendar()).map(String),
+      Array.from(set.iter().timeInterval(AllowedIntervals.calendar()), String),
     ).toEqual(["12/0/3638/1614_3600/0:1"]);
   });
 
-  it("flatSingleIds は SingleId に展開する", () => {
-    expect(set.flatSingleIds().map(String)).toEqual(["12/0/3638/1614_7200/0"]);
-    expect(set.flatSingleIds(AllowedIntervals.calendar()).map(String)).toEqual([
+  it("結合した列では flexIds を呼べない", () => {
+    const merged = set.iter().timeInterval(AllowedIntervals.calendar());
+    // @ts-expect-error 結合した列の要素は木が持つ FlexId ではない
+    expect(() => merged.flexIds()).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error timeInterval は iter() が返したものでだけ使える
+      set.get(id).timeInterval(AllowedIntervals.calendar()),
+    ).toThrow(TypeError);
+    expect([...set.iter().flexIds()]).toHaveLength(set.count());
+  });
+
+  it("timeInterval の singleIds は単位ごとの SingleId に展開する", () => {
+    const ids = [
+      ...set.iter().timeInterval(AllowedIntervals.calendar()).singleIds(),
+    ];
+    expect(ids.map(String)).toEqual([
       "12/0/3638/1614_3600/0",
       "12/0/3638/1614_3600/1",
     ]);
-    expect(set.flatSingleIds()[0]).toBeInstanceOf(SingleId);
+    expect(ids[0]).toBeInstanceOf(SingleId);
   });
 
-  it("flatSingleIds は最大ズームレベルにそろえる", () => {
+  it("singleIdsAtZoom はズームレベルをそろえ、細かい要素では例外を投げる", () => {
     const mixed = new SpatialIdSet([
       SingleId.create(3, 0, 1, 1),
       SingleId.create(4, 0, 0, 0),
     ]);
-    const ids = mixed.flatSingleIds();
+    const calendar = AllowedIntervals.calendar();
+    const ids = [...mixed.iter().timeInterval(calendar).singleIdsAtZoom(4)];
     expect(ids).toHaveLength(9);
     expect(ids.every((s) => s.toString().startsWith("4/"))).toBe(true);
+    expect(() => [
+      ...mixed.iter().timeInterval(calendar).singleIdsAtZoom(3),
+    ]).toThrow(SpatialIdError);
+    expect(() => new SpatialIdSet().iter().singleIdsAtZoom(99)).toThrow(
+      SpatialIdError,
+    );
+  });
+
+  it("iter は最初に取り出すときに中身を読み、以後は同じ中身を返す", () => {
+    const lazy = new SpatialIdSet([SingleId.create(3, 0, 1, 1)]);
+    const it = lazy.iter();
+    lazy.insert(SingleId.create(3, 0, 2, 2));
+    expect([...it]).toHaveLength(2);
+    lazy.insert(SingleId.create(3, 0, 3, 3));
+    expect([...it]).toHaveLength(2);
   });
 });
 

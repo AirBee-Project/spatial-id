@@ -1,0 +1,62 @@
+name: TS Dist
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - typescript/**
+      - rust/**
+      - README.md
+      - LICENSE
+      - PATENTS
+      - .github/actions/**
+      - .github/workflows/ts-dist.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ts-dist-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish-dist:
+    name: Build and push ts-dist branch
+    if: ${{ github.repository_owner == 'AirBee-Project' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-bun-deps
+
+      - uses: ./.github/actions/setup-wasm
+
+      - name: Build package
+        working-directory: typescript
+        run: bun run build
+
+      - name: Pack and extract package
+        working-directory: typescript
+        run: |
+          mkdir -p /tmp/pack /tmp/ts-dist
+          npm pack --pack-destination /tmp/pack
+          tarball=$(find /tmp/pack -maxdepth 1 -name '*.tgz' | head -n 1)
+          tar -xzf "$tarball" -C /tmp/ts-dist --strip-components=1
+
+      - name: Push to ts-dist branch
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          cd /tmp/ts-dist
+          git init -b ts-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: build ts-dist from ${SOURCE_SHA::7}"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin ts-dist

@@ -2,14 +2,17 @@ mod flex;
 mod insert;
 mod persist;
 mod query;
+mod time_interval;
 
 use crate::RangeId;
-use crate::collection::disk::{DiskValue, SpatialIdMap as DiskMap};
+use crate::collection::DiskValue;
+use crate::collection::disk::SpatialIdMap as DiskMap;
 use crate::collection::mem::SpatialIdMap as MemMap;
+use futures_util::TryStreamExt;
 
 /// ディスク版の全件を、メモリ版の `iter` と比べられる形で読み出す。
-fn entries<V: DiskValue>(disk: &DiskMap<V>) -> Vec<(RangeId, V)> {
-    disk.iter().collect::<Result<_, _>>().unwrap()
+async fn entries<V: DiskValue>(disk: &DiskMap<V>) -> Vec<(RangeId, V)> {
+    disk.iter().try_collect().await.unwrap()
 }
 
 fn mem_entries<V: Clone + PartialEq>(mem: &MemMap<V>) -> Vec<(RangeId, V)> {

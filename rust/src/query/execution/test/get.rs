@@ -20,7 +20,11 @@ fn get_shift_x_wrapped_coarsen_matches_whole() {
         .get(..)
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
-    let expected_values: Vec<u32> = expected.flat_single_ids(None).map(|(_, v)| *v).collect();
+    let expected_values: Vec<u32> = expected
+        .iter()
+        .single_ids_at_zoom(expected.max_zoomlevel().unwrap())
+        .map(|item| *item.unwrap().1)
+        .collect();
 
     // shift のズーム(2)より粗い z=1 の x 全域をターゲットにする。
     let target = crate::RangeId::new(1, [-2, 1], [0, 1], [0, 1]).unwrap();
@@ -52,7 +56,11 @@ fn get_chained_shift_x_wrapped_intermediate_bounds_matches_whole() {
         .get(..)
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
-    let expected_values: Vec<u32> = expected.flat_single_ids(None).map(|(_, v)| *v).collect();
+    let expected_values: Vec<u32> = expected
+        .iter()
+        .single_ids_at_zoom(expected.max_zoomlevel().unwrap())
+        .map(|item| *item.unwrap().1)
+        .collect();
 
     // ターゲットは shift と同じズーム(2)の x 全域。中間 bounds が折り返し表現になる。
     let target = crate::RangeId::new(2, 0, [0, 3], 0).unwrap();
@@ -119,7 +127,6 @@ fn get_returns_only_existing_values() {
 /// 木の走査は `TimeSegment` の2分割境界で枝刈りするが、ターゲットの秒区間と `TimeSegment` 境界は一致するとは
 /// 限らないので、はみ出した葉が残りうる。最終フィルタ（[`FlexId::intersects_range`]）が
 /// 時間を見ていないと、同じFlexIdの**別時刻の値**がそのまま返ってしまう。
-#[cfg(feature = "temporal_id")]
 #[test]
 fn get_filters_by_time() {
     use crate::{Interval, SingleId, SpatialIdMap};
@@ -226,18 +233,22 @@ fn get_zoom_out_wrapped_target_matches_whole() {
     let expected = table
         .clone()
         .query()
-        .zoom_out(2, Sum)
+        .zoom_out_fxy(2, Sum)
         .get(..)
         .collect::<Result<crate::SpatialIdMap<_>, _>>()
         .unwrap();
-    let expected_vals: Vec<u32> = expected.flat_single_ids(None).map(|(_, v)| *v).collect();
+    let expected_vals: Vec<u32> = expected
+        .iter()
+        .single_ids_at_zoom(expected.max_zoomlevel().unwrap())
+        .map(|item| *item.unwrap().1)
+        .collect();
 
     let mut target = crate::RangeId::new(3, 0, 0, 0).unwrap();
     target.set_x([3, 2]).unwrap();
 
     let lazy_vals: Vec<u32> = table
         .query()
-        .zoom_out(2, Sum)
+        .zoom_out_fxy(2, Sum)
         .get(target)
         .map(Result::unwrap)
         .map(|(_, v)| v)
@@ -248,25 +259,25 @@ fn get_zoom_out_wrapped_target_matches_whole() {
 /// 1つ値を返したあと、読み出しに失敗する入力源。
 struct FailingSource;
 
-impl crate::Source for FailingSource {
-    type Value = u32;
-    type Mode = crate::query::ReadSync;
-
+impl crate::query::SourceSealed<u32> for FailingSource {
     fn read_async<'a>(
         &'a self,
         targets: &'a [crate::RangeId],
-        token: &'a crate::CancellationToken,
     ) -> crate::query::QueryStream<'a, u32> {
-        let items = crate::query::SyncSource::read(self, targets, token).unwrap();
+        let items = crate::query::SyncSourceSealed::read(self, targets).unwrap();
         alloc::boxed::Box::pin(futures_util::stream::iter(items))
     }
 }
 
-impl crate::query::SyncSource for FailingSource {
+impl crate::Source for FailingSource {
+    type Value = u32;
+    type Mode = crate::query::ReadSync;
+}
+
+impl crate::query::SyncSourceSealed<u32> for FailingSource {
     fn read<'a>(
         &'a self,
         _targets: &[crate::RangeId],
-        _token: &crate::CancellationToken,
     ) -> Result<crate::query::query_iter::QueryIter<'a, u32>, crate::Error> {
         let items = [
             Ok((FlexId::new(2, 0, 2, 0, 2, 0).unwrap(), 1)),
@@ -277,6 +288,8 @@ impl crate::query::SyncSource for FailingSource {
         Ok(crate::query::query_iter::QueryIter::new(items.into_iter()))
     }
 }
+
+impl crate::query::SyncSource for FailingSource {}
 
 #[test]
 fn get_yields_source_errors() {
@@ -411,13 +424,12 @@ fn get_with_overlapping_targets_yields_each_place_once_in_order() {
 
 #[test]
 fn collects_unit_values_into_spatial_id_set() {
-    let mut table = SpatialIdMap::<u32>::new();
+    let mut table = SpatialIdMap::<()>::new();
     let id = FlexId::new(16, 0, 16, 6, 16, 0).unwrap();
-    table.insert(id, 42);
+    table.insert(id, ());
 
     let set = table
         .query()
-        .map_values(|_| ())
         .get(..)
         .collect::<Result<crate::SpatialIdSet, _>>()
         .unwrap();
@@ -428,10 +440,7 @@ fn collects_unit_values_into_spatial_id_set() {
 
 #[test]
 fn collecting_into_spatial_id_set_yields_validation_error() {
-    let query = SpatialIdMap::<u32>::new()
-        .query()
-        .shift_x(100, 3)
-        .map_values(|_| ());
+    let query = SpatialIdMap::<()>::new().query().shift_x(100, 3);
     assert!(
         query
             .get(..)

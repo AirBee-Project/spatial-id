@@ -1,95 +1,88 @@
-use js_sys::TypeError;
-use spatial_id::query::QueryError;
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::Arc;
+use js_sys::{RangeError, TypeError};
+use spatial_id::query::{QueryError, QueryValue};
+use std::sync::{Arc, OnceLock};
 use wasm_bindgen::prelude::*;
 
-/// SpatialIdMap と Query の値として持つ、JS のプリミティブ値。
+/// SpatialIdMap と Query の値として持つ、DiskValue で表せる JS の値。
+pub(crate) type Value = QueryValue;
+
+const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
+/// `Number.isSafeInteger` を満たす数値を整数に直す。
+pub(crate) fn safe_integer(n: f64) -> Option<i64> {
+    (n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER as f64).then_some(n as i64)
+}
+
+/// 安全な整数の範囲を超えると `None`。
+pub(crate) fn safe_int(n: i64) -> Option<Value> {
+    (n.abs() <= MAX_SAFE_INTEGER).then_some(Value::Int(n))
+}
+
+/// 値が JS の安全な整数の範囲に収まるか確かめる。
+pub(crate) fn check_safe(value: Value) -> Result<Value, JsErrorKind> {
+    match value {
+        Value::Int(n) if n.abs() > MAX_SAFE_INTEGER => Err(JsErrorKind::Range(
+            "a query value exceeds the safe integer range",
+        )),
+        other => Ok(other),
+    }
+}
+
+pub(crate) fn to_js(value: &Value) -> JsValue {
+    match value {
+        Value::Empty => JsValue::UNDEFINED,
+        Value::Bool(b) => JsValue::from_bool(*b),
+        Value::Int(n) => JsValue::from_f64(*n as f64),
+        Value::String(s) => JsValue::from_str(s),
+    }
+}
+
+pub(crate) fn from_js(value: &JsValue) -> Result<Value, JsValue> {
+    if let Some(n) = value.as_f64() {
+        return safe_integer(n)
+            .map(Value::Int)
+            .ok_or_else(|| TypeError::new("a number value must be a safe integer").into());
+    }
+    if let Some(s) = value.as_string() {
+        return Ok(Value::String(Arc::from(s)));
+    }
+    if let Some(b) = value.as_bool() {
+        return Ok(Value::Bool(b));
+    }
+    if value.is_undefined() {
+        return Ok(Value::Empty);
+    }
+    Err(TypeError::new("value must be a safe integer, string, boolean, or undefined").into())
+}
+
+/// 評価中に起きる、JS の標準エラーとして投げる失敗。
+#[derive(Clone, Copy)]
+pub(crate) enum JsErrorKind {
+    Range(&'static str),
+}
+
+impl From<JsErrorKind> for JsValue {
+    fn from(kind: JsErrorKind) -> Self {
+        match kind {
+            JsErrorKind::Range(msg) => RangeError::new(msg).into(),
+        }
+    }
+}
+
+/// Query の評価中に起きた失敗を、評価を終えてから JS の標準エラーとして投げるために持つ。
 ///
-/// 比較は JS の `===` にそろえて、`f64` の `PartialEq` をそのまま使う（`-0.0 == 0.0`、`NaN != NaN`）。
-#[derive(Clone, PartialEq)]
-pub(crate) enum Value {
-    Undefined,
-    Null,
-    Bool(bool),
-    Number(f64),
-    String(Arc<str>),
-}
-
-impl Value {
-    pub(crate) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
-
-    pub(crate) fn to_js(&self) -> JsValue {
-        match self {
-            Self::Undefined => JsValue::UNDEFINED,
-            Self::Null => JsValue::NULL,
-            Self::Bool(b) => JsValue::from_bool(*b),
-            Self::Number(n) => JsValue::from_f64(*n),
-            Self::String(s) => JsValue::from_str(s),
-        }
-    }
-}
-
-impl TryFrom<&JsValue> for Value {
-    type Error = JsValue;
-
-    fn try_from(value: &JsValue) -> Result<Self, Self::Error> {
-        if let Some(n) = value.as_f64() {
-            return Ok(Self::Number(n));
-        }
-        if let Some(s) = value.as_string() {
-            return Ok(Self::String(Arc::from(s)));
-        }
-        if let Some(b) = value.as_bool() {
-            return Ok(Self::Bool(b));
-        }
-        if value.is_undefined() {
-            return Ok(Self::Undefined);
-        }
-        if value.is_null() {
-            return Ok(Self::Null);
-        }
-        Err(TypeError::new("value must be a number, string, boolean, null, or undefined").into())
-    }
-}
-
-/// 呼び出し元スレッド外へ出ない JS の値を [`Send`] + [`Sync`] 境界へ渡すためのラッパー。
+/// 失敗を検知した時点で [`QueryError::SourceRead`] を返して評価を打ち切り、元のエラー種別はここに覚えておく。
 #[derive(Clone, Default)]
-pub(crate) struct Local<T>(T);
-
-impl<T> Local<T> {
-    pub(crate) fn new(value: T) -> Self {
-        Self(value)
-    }
-
-    /// フィールド直接アクセスによるクロージャの部分キャプチャを防ぎ、ラッパーごと保持させるために使う。
-    pub(crate) fn get(&self) -> &T {
-        &self.0
-    }
-}
-
-// SAFETY: wasm32 では二項演算を別スレッドへ分岐させないため、JS の値に触る処理は呼び出し元スレッドに留まる
-unsafe impl<T> Send for Local<T> {}
-unsafe impl<T> Sync for Local<T> {}
-
-/// Query の評価中に起きた JS 側の失敗を、評価を終えてから投げるために持つ。
-///
-/// 失敗を検知した時点で [`QueryError::Transform`] を返して評価を打ち切り、元の [`JsValue`] はここに覚えておく。
-#[derive(Clone, Default)]
-pub(crate) struct Failure(Local<Rc<RefCell<Option<JsValue>>>>);
+pub(crate) struct Failure(Arc<OnceLock<JsErrorKind>>);
 
 impl Failure {
-    /// 最初の JS エラーだけを記録し、[`QueryError::Transform`] を返して評価を打ち切る。
-    pub(crate) fn fail(&self, error: JsValue) -> QueryError {
-        let mut slot = self.0.get().borrow_mut();
-        if slot.is_none() {
-            *slot = Some(error);
-        }
-        QueryError::Transform(String::new())
+    /// 最初の失敗だけを記録し、[`QueryError::SourceRead`] を返して評価を打ち切る。
+    pub(crate) fn fail(&self, error: JsErrorKind) -> QueryError {
+        let _ = self.0.set(error);
+        QueryError::SourceRead(String::new())
     }
 
     pub(crate) fn take(&self) -> Option<JsValue> {
-        self.0.get().borrow_mut().take()
+        self.0.get().copied().map(JsValue::from)
     }
 }

@@ -253,6 +253,42 @@ export class RangeId extends SpatialIdBase {
     return this;
   }
 
+  /**
+   * `f`・`x`・`y`・`t` の各範囲がすべて幅 1 の場合に {@link SingleId} へ変換する。
+   * 複数の {@link SingleId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toSingleId(): SingleId {
+    if (
+      this.f[0] === this.f[1] &&
+      this.x[0] === this.x[1] &&
+      this.y[0] === this.y[1] &&
+      this.t[0] === this.t[1]
+    ) {
+      return SingleId.createUncheckedWithTime(
+        this.zoom,
+        this.f[0],
+        this.x[0],
+        this.y[0],
+        this.i,
+        this.t[0],
+      );
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "SingleId" });
+  }
+
+  /**
+   * 空間 3 軸が単一の 2 分岐ブロック、時間軸が 1 つの `TimeSegment` に収まる場合に {@link FlexId} へ変換する。
+   * 複数の {@link FlexId} への分解が必要な場合は {@link SpatialIdError}（`kind: "NotSingle"`）を投げる。
+   */
+  public toFlexId(): FlexId {
+    const iter = this.flexIds();
+    const first = iter.next();
+    if (!first.done && iter.next().done) {
+      return first.value;
+    }
+    throw new SpatialIdError({ kind: "NotSingle", target: "FlexId" });
+  }
+
   /** すべての値が等しい {@link RangeId} かを判定する。 */
   public equals(other: SpatialId): boolean {
     return (
@@ -314,7 +350,7 @@ export class RangeId extends SpatialIdBase {
   }
 
   /** {@link RangeId} を複数の {@link FlexId} へ展開する。 */
-  public *[Symbol.iterator](): Generator<FlexId> {
+  public *flexIds(): Generator<FlexId> {
     const z = this.z;
     const fSegments = [...RangeId.decomposeF(z, this.f[0], this.f[1])];
     const ySegments = [...RangeId.decompose(this.y[0], this.y[1], z)];
@@ -428,9 +464,40 @@ export class RangeId extends SpatialIdBase {
   /**
    * この ID が占める絶対秒区間 `[start, end)`（Unix 時刻）を返す。
    */
-  public timeRange(): readonly [number, number] {
+  public secondsRange(): readonly [number, number] {
     const unit = this.i.seconds();
     return [this.t[0] * unit, (this.t[1] + 1) * unit];
+  }
+
+  /**
+   * 空間をズームレベル `targetZ` の子の範囲に広げる。時間はそのまま残す。
+   *
+   * @throws {@link SpatialIdError} `ZoomLevelTransitionOutOfRange` `targetZ` が今のズームレベルより浅いとき
+   * @throws {@link SpatialIdError} `ZOutOfRange` `targetZ` が範囲外のとき
+   */
+  public spatialChildrenAtZoom(targetZ: number): RangeId {
+    const zoom = ZoomLevel.create(targetZ);
+    if (targetZ < this.z) {
+      throw new SpatialIdError({
+        kind: "ZoomLevelTransitionOutOfRange",
+        currentZ: this.z,
+        targetZ,
+      });
+    }
+    if (targetZ === this.z) {
+      return this;
+    }
+    const scale = 2 ** (targetZ - this.z);
+    const children = ([min, max]: readonly [number, number]) =>
+      [min * scale, max * scale + scale - 1] as const;
+    return new RangeId(
+      zoom,
+      children(this.f),
+      children(this.x),
+      children(this.y),
+      this.i,
+      this.t,
+    );
   }
 
   private static intoRange(

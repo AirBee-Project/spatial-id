@@ -1,17 +1,11 @@
 import { SpatialIdMap as HttpSpatialIdMap } from "../collection/http/spatialIdMap.js";
-import { SpatialIdSet as HttpSpatialIdSet } from "../collection/http/spatialIdSet.js";
 import { SpatialIdIter } from "../collection/iter.js";
 import {
   SpatialIdMap,
   type SpatialIdValue,
 } from "../collection/mem/spatialIdMap.js";
 import { SpatialIdSet } from "../collection/mem/spatialIdSet.js";
-import {
-  decodeFlexIds,
-  encodeId,
-  type RawQuery,
-  wasm,
-} from "../collection/raw.js";
+import { encodeId, type RawQuery, wasm } from "../collection/raw.js";
 import type { FlexId } from "../spatial-id/flexId.js";
 import type { SpatialId } from "../spatial-id/spatialId.js";
 import { SpatialIdBase } from "../spatial-id/spatialIdBase.js";
@@ -63,30 +57,53 @@ type PolicyFor<V> = [V] extends [number]
  */
 type Targets = SpatialId | Iterable<SpatialId> | undefined;
 
-const POLICY: Readonly<Record<MergePolicy, number>> = {
-  overwrite: 0,
-  keepExisting: 1,
-  sum: 2,
-  max: 3,
-  min: 4,
-  average: 5,
-  saturatingSub: 6,
-};
+type Axis = "f" | "x" | "y";
 
-const PATTERN: Readonly<Record<FalloffPattern, number>> = {
-  linear: 0,
-  quadraticIn: 1,
-  quadraticOut: 2,
-};
+/** Rust 側の `QueryPlan` と同じ構造の JSON 表現。 */
+type QueryPlanNode =
+  | { op: "input"; name: string }
+  | { op: "shift"; axis: Axis; z: number; index: number; input: QueryPlanNode }
+  | {
+      op: "zoomOutFxy";
+      z: number;
+      policy: MergePolicy;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "extrude";
+      axis: Axis;
+      z: number;
+      start: number;
+      end: number;
+      policy: MergePolicy;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "falloff";
+      axis: Axis;
+      z: number;
+      radius: number;
+      direction?: "upper" | "lower" | undefined;
+      pattern?: FalloffPattern | undefined;
+      policy: MergePolicy;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "remapOr";
+      table: [unknown, unknown][];
+      default: unknown;
+      input: QueryPlanNode;
+    }
+  | {
+      op: "merge";
+      policy: MergePolicy;
+      lhs: QueryPlanNode;
+      rhs: QueryPlanNode;
+    };
 
-// Wasm の Query が受け取る番号
-const AXIS = { f: 0, x: 1, y: 2 } as const;
-const TRANSFORM = { filter: 0, map: 1, filterMap: 2 } as const;
+type BoundSource = SpatialIdMap<SpatialIdValue> | AnyHttpMap;
 
-type Axis = (typeof AXIS)[keyof typeof AXIS];
-
-/** Wasm の Query に、自身の入力と演算を後置記法で積む。 */
-type Emit = (raw: RawQuery) => void;
+let nextInputId = 0;
 
 /**
  * メモリ上のコレクションだけを入力にした {@link Query} の読み方。評価の結果をそのまま返す。
@@ -128,7 +145,7 @@ type Output<M extends ReadMode, T> = M extends ReadAsync ? Promise<T> : T;
  *
  * @inline
  */
-type AnyHttpMap = HttpSpatialIdMap<number | string | boolean>;
+type AnyHttpMap = HttpSpatialIdMap<SpatialIdValue>;
 
 /**
  * 二項演算の相手。{@link Query} か、そのまま {@link Query} の入力にできるコレクション。
@@ -138,7 +155,7 @@ type AnyHttpMap = HttpSpatialIdMap<number | string | boolean>;
 type Source<V extends SpatialIdValue> =
   | Query<V, ReadMode>
   | SpatialIdMap<V>
-  | HttpSpatialIdMap<Extract<V, number | string | boolean>>;
+  | HttpSpatialIdMap<V>;
 
 /**
  * 二項演算の相手 `S` の読み方。
@@ -148,7 +165,7 @@ type Source<V extends SpatialIdValue> =
 type ModeOf<S> =
   S extends Query<infer _, infer M>
     ? M
-    : S extends AnyHttpMap | HttpSpatialIdSet
+    : S extends AnyHttpMap
       ? ReadAsync
       : ReadSync;
 
@@ -165,51 +182,46 @@ interface EvaluateOptions {
   signal?: AbortSignal;
 }
 
-function encodeTargets(targets: Targets): Float64Array | undefined {
-  if (targets === undefined) return undefined;
-  // RangeId などの ID 自身も FlexId の Iterable なので、ID かどうかを先に見る
-  const ids = targets instanceof SpatialIdBase ? [targets] : [...targets];
-  const out = new Float64Array(ids.length * 10);
-  ids.forEach((id, n) => {
-    out.set(encodeId(id), n * 10);
-  });
-  return out;
-}
-
 /**
- * {@link SpatialIdSet} や {@link SpatialIdMap} を入力に、演算を組み合わせて変換するクエリ。
+ * {@link SpatialIdMap} を入力に、演算を組み合わせて変換するクエリ。
  *
- * {@link Query.from} で作り、演算のメソッドをつなげて組み立てる。
+ * コレクションの `query()` か {@link Query.from} で作り、演算のメソッドをつなげて組み立てる。
  * 演算のメソッドは新しい {@link Query} を返し、元の {@link Query} は変わらない。
  * {@link Query.get} や {@link Query.toMap} を呼んだときに評価し、入力のコレクションはその時点の中身を使う。
  *
  * ```ts
- * const risk = Query.from(obstacles)
+ * const risk = obstacles
+ *   .query()
  *   .falloffX(20, 5, "max")
  *   .merge(weather, "sum")
  *   .toMap();
  * ```
  *
- * 数値の演算（{@link Query.falloffX} など）と、数値の規則（`sum` など）は、値が安全な整数（`Number.isSafeInteger`）の
- * ときだけ使える。評価の途中でそうでない値に出会うと、`TypeError` を投げる。
- * 結果が安全な整数の範囲を超えたときは、`RangeError` を投げる。
- * {@link Query.map} などで {@link SpatialIdValue} 以外の値を返したときも、評価時に `TypeError` を投げる。
+ * 数値の演算（{@link Query.falloffX} など）と、数値の規則（`sum` など）は、値が `number` のときだけ使える。
+ * 評価の途中で `number` でない値に出会うと、`TypeError` を投げる。
+ * 結果が安全な整数（`Number.isSafeInteger`）の範囲を超えたときは、`RangeError` を投げる。
  *
- * @typeParam V 値の型。{@link SpatialIdSet} から作ったときは `undefined`
+ * @typeParam V 値の型。
  * @typeParam M 読み方。HTTP のコレクションを入力に含むと {@link ReadAsync} になり、評価の結果を Promise で返す。
  */
 export class Query<
   V extends SpatialIdValue = SpatialIdValue,
   M extends ReadMode = ReadSync,
 > {
-  private readonly emit: Emit;
+  private readonly plan: QueryPlanNode;
+  private readonly sources: ReadonlyMap<string, BoundSource>;
   /** 型の `M` は実行時には残らないので、評価の仕方を選ぶために持つ。 */
   private readonly async: boolean;
   // 型引数の M を構造に残し、ReadSync と ReadAsync の Query を区別させる
   declare private readonly mode: M;
 
-  private constructor(emit: Emit, async: boolean) {
-    this.emit = emit;
+  private constructor(
+    plan: QueryPlanNode,
+    sources: ReadonlyMap<string, BoundSource>,
+    async: boolean,
+  ) {
+    this.plan = plan;
+    this.sources = sources;
     this.async = async;
   }
 
@@ -221,105 +233,71 @@ export class Query<
   public static from<V extends SpatialIdValue>(
     source: SpatialIdMap<V>,
   ): Query<V, ReadSync>;
-  /** 値を持たない集合を入力にした {@link Query} を作る。値はすべて `undefined` になる。 */
-  public static from(source: SpatialIdSet): Query<undefined, ReadSync>;
   /** HTTP のマップを入力にした {@link Query} を作る。評価は Promise で返す。 */
-  public static from<V extends number | string | boolean>(
+  public static from<V extends SpatialIdValue>(
     source: HttpSpatialIdMap<V>,
   ): Query<V, ReadAsync>;
-  /** HTTP の集合を入力にした {@link Query} を作る。値はすべて `undefined` になり、評価は Promise で返す。 */
-  public static from(source: HttpSpatialIdSet): Query<undefined, ReadAsync>;
-  public static from(
-    source:
-      | SpatialIdMap<SpatialIdValue>
-      | SpatialIdSet
-      | AnyHttpMap
-      | HttpSpatialIdSet,
-  ): Query<SpatialIdValue, ReadMode> {
+  public static from(source: BoundSource): Query<SpatialIdValue, ReadMode> {
     return Query.of(source);
   }
 
-  /** `source` を Wasm の Query に積む。解放済みかは評価するときに確かめるので、Wasm の値は積むときに読む。 */
-  private static input(
-    source:
-      | SpatialIdMap<SpatialIdValue>
-      | SpatialIdSet
-      | AnyHttpMap
-      | HttpSpatialIdSet,
-  ): Emit {
-    // 公開型に Wasm の値の型を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
-    /* biome-ignore-start lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
-    if (source instanceof SpatialIdSet) {
-      return (raw) => raw.pushSet(source["owner"].raw);
-    }
-    if (source instanceof HttpSpatialIdMap) {
-      return (raw) => raw.pushHttpMap(source["owner"].raw);
-    }
-    if (source instanceof HttpSpatialIdSet) {
-      return (raw) => raw.pushHttpSet(source["owner"].raw);
-    }
-    return (raw) => raw.pushMap(source["owner"].raw);
-    /* biome-ignore-end lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
-  }
-
   private static of(
-    source: Source<SpatialIdValue> | SpatialIdSet | HttpSpatialIdSet,
+    source: Source<SpatialIdValue>,
   ): Query<SpatialIdValue, ReadMode> {
     if (source instanceof Query) return source;
+    const name = `$${nextInputId++}`;
     return new Query(
-      Query.input(source),
-      source instanceof HttpSpatialIdMap || source instanceof HttpSpatialIdSet,
+      { op: "input", name },
+      new Map([[name, source]]),
+      source instanceof HttpSpatialIdMap,
     );
   }
 
-  private chain<U extends SpatialIdValue>(
-    op: (raw: RawQuery) => void,
-  ): Query<U, M> {
-    return new Query((raw) => {
-      this.emit(raw);
-      op(raw);
-    }, this.async);
+  private static encodeTargets(targets: Targets): Float64Array | undefined {
+    if (targets === undefined) return undefined;
+    // RangeId などの ID 自身も FlexId の Iterable なので、ID かどうかを先に見る
+    const ids = targets instanceof SpatialIdBase ? [targets] : [...targets];
+    const out = new Float64Array(ids.length * 10);
+    ids.forEach((id, n) => {
+      out.set(encodeId(id), n * 10);
+    });
+    return out;
   }
 
-  private binary<S>(
-    source: Source<SpatialIdValue> | SpatialIdSet | HttpSpatialIdSet,
-    op: (raw: RawQuery) => void,
-  ): Query<V, Join<M, ModeOf<S>>> {
-    const other = Query.of(source);
-    return new Query((raw) => {
-      this.emit(raw);
-      other.emit(raw);
-      op(raw);
-    }, this.async || other.async);
+  private static toJsonValue(value: SpatialIdValue): unknown {
+    return value === undefined ? null : value;
   }
 
-  /** ズームレベル `z` のインデックスで、F・X・Y 方向へそれぞれ `f`・`x`・`y` 個分だけ平行移動する。 */
-  public shiftFxy(z: number, f: number, x: number, y: number): Query<V, M> {
-    return this.chain((raw) => raw.shift(z, f, x, y));
+  private wrap<W extends SpatialIdValue = V>(plan: QueryPlanNode): Query<W, M> {
+    return new Query<W, M>(plan, this.sources, this.async);
+  }
+
+  private shift(axis: Axis, z: number, index: number): Query<V, M> {
+    return this.wrap({ op: "shift", axis, z, index, input: this.plan });
   }
 
   /** ズームレベル `z` のインデックスで、F 方向へ `index` 個分だけ平行移動する。 */
   public shiftF(z: number, index: number): Query<V, M> {
-    return this.shiftFxy(z, index, 0, 0);
+    return this.shift("f", z, index);
   }
 
   /** ズームレベル `z` のインデックスで、X 方向へ `index` 個分だけ平行移動する。 */
   public shiftX(z: number, index: number): Query<V, M> {
-    return this.shiftFxy(z, 0, index, 0);
+    return this.shift("x", z, index);
   }
 
   /** ズームレベル `z` のインデックスで、Y 方向へ `index` 個分だけ平行移動する。 */
   public shiftY(z: number, index: number): Query<V, M> {
-    return this.shiftFxy(z, 0, 0, index);
+    return this.shift("y", z, index);
   }
 
   /**
-   * ズームレベル `z` まで粗くし、同じ ID にまとまる値を `policy` で1つにする。
+   * 空間3軸（F・X・Y）をズームレベル `z` まで粗くし、同じ ID にまとまる値を `policy` で1つにする。
    *
    * 値が数値でなければ、`policy` には `overwrite` か `keepExisting` だけを渡せる。
    */
-  public zoomOut(z: number, policy: PolicyFor<V>): Query<V, M> {
-    return this.chain((raw) => raw.zoomOut(z, POLICY[policy]));
+  public zoomOutFxy(z: number, policy: PolicyFor<V>): Query<V, M> {
+    return this.wrap({ op: "zoomOutFxy", z, policy, input: this.plan });
   }
 
   private extrude(
@@ -329,9 +307,15 @@ export class Query<
     end: number,
     policy: MergePolicy,
   ): Query<V, M> {
-    return this.chain((raw) =>
-      raw.extrude(axis, z, start, end, POLICY[policy]),
-    );
+    return this.wrap({
+      op: "extrude",
+      axis,
+      z,
+      start,
+      end,
+      policy,
+      input: this.plan,
+    });
   }
 
   /**
@@ -345,7 +329,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude(AXIS.f, z, start, end, policy);
+    return this.extrude("f", z, start, end, policy);
   }
 
   /** {@link Query.extrudeF} と同じだが、X 方向へ引き延ばす。 */
@@ -355,7 +339,7 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude(AXIS.x, z, start, end, policy);
+    return this.extrude("x", z, start, end, policy);
   }
 
   /** {@link Query.extrudeF} と同じだが、Y 方向へ引き延ばす。 */
@@ -365,26 +349,27 @@ export class Query<
     end: number,
     policy: PolicyFor<V>,
   ): Query<V, M> {
-    return this.extrude(AXIS.y, z, start, end, policy);
+    return this.extrude("y", z, start, end, policy);
   }
 
   private falloff(
+    this: Query<number, M>,
     axis: Axis,
     z: number,
     radius: number,
     policy: MergePolicy,
     options: FalloffOptions | undefined,
   ): Query<number, M> {
-    const direction =
-      options?.direction === undefined
-        ? undefined
-        : options.direction === "upper"
-          ? 1
-          : 0;
-    const pattern = PATTERN[options?.pattern ?? "linear"];
-    return this.chain((raw) =>
-      raw.falloff(axis, z, radius, direction, pattern, POLICY[policy]),
-    );
+    return this.wrap({
+      op: "falloff",
+      axis,
+      z,
+      radius,
+      direction: options?.direction,
+      pattern: options?.pattern,
+      policy,
+      input: this.plan,
+    });
   }
 
   /**
@@ -401,7 +386,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff(AXIS.f, z, radius, policy, options);
+    return this.falloff("f", z, radius, policy, options);
   }
 
   /** {@link Query.falloffF} と同じだが、X 方向へ広げる。 */
@@ -412,7 +397,7 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff(AXIS.x, z, radius, policy, options);
+    return this.falloff("x", z, radius, policy, options);
   }
 
   /** {@link Query.falloffF} と同じだが、Y 方向へ広げる。 */
@@ -423,62 +408,29 @@ export class Query<
     policy: MergePolicy,
     options?: FalloffOptions,
   ): Query<number, M> {
-    return this.falloff(AXIS.y, z, radius, policy, options);
-  }
-
-  private transform<U extends SpatialIdValue>(
-    kind: number,
-    f: (id: FlexId, value: V) => unknown,
-  ): Query<U, M> {
-    return this.chain((raw) =>
-      raw.transform(kind, true, (id: Float64Array, value: V) =>
-        f(decodeFlexIds(id)[0] as FlexId, value),
-      ),
-    );
+    return this.falloff("y", z, radius, policy, options);
   }
 
   /**
-   * 各要素の {@link FlexId} と値を `f` に渡し、`true` を返した要素だけを残す。
+   * 対応表 `table` に従って値を変換する。`table` にない値は `defaultValue` に変換する。
    *
-   * `f` に渡る {@link FlexId} は、同じ値を持つ領域の断片である。切れ方は中身や評価する範囲によって変わるので、
-   * `f` の結果が切れ方に左右されないようにする。値だけを見るなら {@link Query.filterValues} を使う。
+   * `table` には `Map` や `[変換元, 変換先]` の配列など、組を返す任意の Iterable を渡せる。
+   * 同じ変換元が複数あるときは、後の値が使われる。
    */
-  public filter(f: (id: FlexId, value: V) => boolean): Query<V, M> {
-    return this.transform(TRANSFORM.filter, f);
-  }
-
-  /** 各要素の {@link FlexId} と値を `f` で写す。{@link FlexId} の扱いは {@link Query.filter} と同じ。 */
-  public map<U extends SpatialIdValue>(
-    f: (id: FlexId, value: V) => U,
-  ): Query<U, M> {
-    return this.transform(TRANSFORM.map, f);
-  }
-
-  /**
-   * 各要素の {@link FlexId} と値を `f` で写し、`undefined` を返した要素を取り除く。
-   * {@link FlexId} の扱いは {@link Query.filter} と同じ。
-   */
-  public filterMap<U extends SpatialIdValue>(
-    f: (id: FlexId, value: V) => U | undefined,
-  ): Query<U, M> {
-    return this.transform(TRANSFORM.filterMap, f);
-  }
-
-  /** 各値を `f` に渡し、`true` を返した要素だけを残す。 */
-  public filterValues(f: (value: V) => boolean): Query<V, M> {
-    return this.chain((raw) => raw.transform(TRANSFORM.filter, false, f));
-  }
-
-  /** 各値を `f` で写す。 */
-  public mapValues<U extends SpatialIdValue>(f: (value: V) => U): Query<U, M> {
-    return this.chain((raw) => raw.transform(TRANSFORM.map, false, f));
-  }
-
-  /** 各値を `f` で写し、`undefined` を返した要素を取り除く。 */
-  public filterMapValues<U extends SpatialIdValue>(
-    f: (value: V) => U | undefined,
-  ): Query<U, M> {
-    return this.chain((raw) => raw.transform(TRANSFORM.filterMap, false, f));
+  public remapOr<W extends SpatialIdValue>(
+    table: Iterable<readonly [V, W]>,
+    defaultValue: W,
+  ): Query<W, M> {
+    const entries: [unknown, unknown][] = [];
+    for (const [k, v] of table) {
+      entries.push([Query.toJsonValue(k), Query.toJsonValue(v)]);
+    }
+    return this.wrap<W>({
+      op: "remapOr",
+      table: entries,
+      default: Query.toJsonValue(defaultValue),
+      input: this.plan,
+    });
   }
 
   /**
@@ -491,28 +443,28 @@ export class Query<
     other: S,
     policy: PolicyFor<V>,
   ): Query<V, Join<M, ModeOf<S>>> {
-    return this.binary<S>(other, (raw) => raw.merge(POLICY[policy]));
+    const rhs = Query.of(other);
+    return new Query<V, Join<M, ModeOf<S>>>(
+      { op: "merge", policy, lhs: this.plan, rhs: rhs.plan },
+      new Map([...this.sources, ...rhs.sources]),
+      this.async || rhs.async,
+    );
   }
 
-  /** `other` と重なる部分だけを、このクエリの値で残す。`other` の値の型は問わない。読み方は {@link Query.merge} と同じく決まる。 */
-  public intersection<
-    S extends Source<SpatialIdValue> | SpatialIdSet | HttpSpatialIdSet,
-  >(other: S): Query<V, Join<M, ModeOf<S>>> {
-    return this.binary<S>(other, (raw) => raw.binary(0));
-  }
-
-  /** `other` と重なる部分を取り除く。`other` の値の型は問わない。読み方は {@link Query.merge} と同じく決まる。 */
-  public difference<
-    S extends Source<SpatialIdValue> | SpatialIdSet | HttpSpatialIdSet,
-  >(other: S): Query<V, Join<M, ModeOf<S>>> {
-    return this.binary<S>(other, (raw) => raw.binary(1));
-  }
-
-  /** Wasm の Query を作って演算を積む。積む途中で失敗したら、作った Query を解放してから投げる。 */
+  /** Wasm の Query を作ってソースを結びつける。途中で失敗したら、作った Query を解放してから投げる。 */
   private build(): RawQuery {
-    const raw = new (wasm().Query)();
+    const raw = new (wasm().Query)(JSON.stringify(this.plan));
     try {
-      this.emit(raw);
+      // 公開型に Wasm の値の型を出すと、dist にない Wasm の型定義を .d.ts が参照してしまうので、private のまま読む
+      /* biome-ignore-start lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
+      for (const [name, source] of this.sources) {
+        if (source instanceof HttpSpatialIdMap) {
+          raw.bindHttpMap(name, source["owner"].raw);
+        } else {
+          raw.bindMap(name, source["owner"].raw);
+        }
+      }
+      /* biome-ignore-end lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
     } catch (e) {
       raw.free();
       throw e;
@@ -558,10 +510,10 @@ export class Query<
   ): Output<M, SpatialIdIter<[FlexId, V]>> {
     return this.evaluate(
       options,
-      (raw) => new SpatialIdIter(raw.get(encodeTargets(targets), false)),
+      (raw) => new SpatialIdIter(raw.get(Query.encodeTargets(targets), false)),
       async (raw, signal) =>
         new SpatialIdIter(
-          await raw.getAsync(encodeTargets(targets), false, signal),
+          await raw.getAsync(Query.encodeTargets(targets), false, signal),
         ),
     );
   }
@@ -576,10 +528,10 @@ export class Query<
   ): Output<M, SpatialIdIter<[FlexId, V]>> {
     return this.evaluate(
       options,
-      (raw) => new SpatialIdIter(raw.get(encodeTargets(targets), true)),
+      (raw) => new SpatialIdIter(raw.get(Query.encodeTargets(targets), true)),
       async (raw, signal) =>
         new SpatialIdIter(
-          await raw.getAsync(encodeTargets(targets), true, signal),
+          await raw.getAsync(Query.encodeTargets(targets), true, signal),
         ),
     );
   }
@@ -607,6 +559,33 @@ export class Query<
     /* biome-ignore-end lint/complexity/useLiteralKeys: private は要素アクセスでしか読めない */
   }
 }
+
+// collection から query を import すると依存が循環し、collection だけを使うバンドルにも Query が入るので、
+// query() は query の側から各クラスへ足す。query を読み込んだときだけ使える。
+declare module "../collection/mem/spatialIdMap.js" {
+  interface SpatialIdMap<V extends SpatialIdValue> {
+    /** このマップを入力にした {@link Query} を作る。{@link Query.from} と同じ。 */
+    query(): Query<V, ReadSync>;
+  }
+}
+
+declare module "../collection/http/spatialIdMap.js" {
+  interface SpatialIdMap<V extends SpatialIdValue> {
+    /** このマップを入力にした {@link Query} を作る。{@link Query.from} と同じ。 */
+    query(): Query<V, ReadAsync>;
+  }
+}
+
+SpatialIdMap.prototype.query = function <V extends SpatialIdValue>(
+  this: SpatialIdMap<V>,
+) {
+  return Query.from(this);
+};
+HttpSpatialIdMap.prototype.query = function <V extends SpatialIdValue>(
+  this: HttpSpatialIdMap<V>,
+) {
+  return Query.from(this);
+};
 
 /**
  * 減衰の演算のオプション。

@@ -10,6 +10,8 @@ output.json
 /rust/target-bench
 /typescript/node_modules/
 /typescript/dist/
+/typescript/src/wasm/gen/
+/typescript/src/wasm/gen-parallel/
 /typescript/wasm/*/target/
 /typescript/docs/
 /typescript/playground/out/

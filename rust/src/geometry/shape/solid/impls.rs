@@ -91,14 +91,14 @@ impl CoverSingleIds for Solid {
                 let mut neighbor = current;
 
                 // 各方向に移動を試みる
-                // move_x は循環するため Ok 固定、move_f と move_y は範囲外ならエラーになる
+                // shift_x は循環するため Ok 固定、shift_f と shift_y は範囲外ならエラーになる
                 let move_result = if df != 0 {
-                    neighbor.move_f(df)
+                    neighbor.shift_f(df)
                 } else if dx != 0 {
-                    neighbor.move_x(dx);
+                    neighbor.shift_x(dx);
                     Ok(())
                 } else {
-                    neighbor.move_y(dy)
+                    neighbor.shift_y(dy)
                 };
 
                 // 移動が成功（範囲内）した場合のみ判定
@@ -214,12 +214,12 @@ impl CoverRangeIds for Solid {
             for (df, dx, dy) in directions {
                 let mut neighbor = current;
                 let move_ok = if df != 0 {
-                    neighbor.move_f(df).is_ok()
+                    neighbor.shift_f(df).is_ok()
                 } else if dx != 0 {
-                    neighbor.move_x(dx);
+                    neighbor.shift_x(dx);
                     true
                 } else {
-                    neighbor.move_y(dy).is_ok()
+                    neighbor.shift_y(dy).is_ok()
                 };
 
                 if move_ok {

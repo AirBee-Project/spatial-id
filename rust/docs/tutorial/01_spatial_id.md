@@ -103,15 +103,15 @@ for child in id.spatial_children_at_zoom(21)? {
 
 ## 移動
 
-`move_f`・`move_x`・`move_y` で空間IDを平行移動できる。
-`move_f` と `move_y` は範囲外に出るとエラーになる。`move_x` は東西が地球を一周してつながっているため、常に成功する。
+`shift_f`・`shift_x`・`shift_y` で空間IDを平行移動できる。
+`shift_f` と `shift_y` は範囲外に出るとエラーになる。`shift_x` は東西が地球を一周してつながっているため、常に成功する。
 
 ```rust
 # fn main() -> Result<(), spatial_id::Error> {
 use spatial_id::{SingleId, SpatialId};
 
 let mut id = SingleId::new(20, 9, 931389, 412900)?;
-id.move_f(10)?;
+id.shift_f(10)?;
 println!("{id}");
 # Ok(())
 # }
@@ -249,7 +249,7 @@ for id in range.single_ids() {
 use spatial_id::{RangeId, SpatialId};
 
 let mut range = RangeId::new(20, 9, [931385, 931393], 412900)?;
-range.move_f(5)?;
+range.shift_f(5)?;
 println!("{range}");
 # Ok(())
 # }
@@ -259,11 +259,11 @@ println!("{range}");
 20/14/931385:931393/412900
 ```
 
-![RangeId（左）を move_f(5) で上へ動かした例（右。灰色は元の位置）][spatial_id_range_move]
+![RangeId（左）を shift_f(5) で上へ動かした例（右。灰色は元の位置）][spatial_id_range_shift]
 
 # 共通の操作を定める `SpatialId` トレイト
 
-ここまでに使った `move_f` や `length_f_meters`、`spatial_center` は、[`SpatialId`](crate::SpatialId) トレイトのメソッドである。
+ここまでに使った `shift_f` や `length_f_meters`、`spatial_center` は、[`SpatialId`](crate::SpatialId) トレイトのメソッドである。
 `SingleId` と `RangeId` はどちらもこのトレイトを実装しているので、両方を受け取る関数を書ける。
 
 ```rust

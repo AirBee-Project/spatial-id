@@ -6,7 +6,7 @@
 #[doc = doc_image!("spatial_id_children", "rust/docs/tutorial/images/spatial_id_children.jpg")]
 #[doc = doc_image!("spatial_id_neighbors", "rust/docs/tutorial/images/spatial_id_neighbors.jpg")]
 #[doc = doc_image!("spatial_id_range", "rust/docs/tutorial/images/spatial_id_range.jpg")]
-#[doc = doc_image!("spatial_id_range_move", "rust/docs/tutorial/images/spatial_id_range_move.jpg")]
+#[doc = doc_image!("spatial_id_range_shift", "rust/docs/tutorial/images/spatial_id_range_shift.jpg")]
 pub mod _01_spatial_id {}
 
 #[doc = include_str!("../docs/tutorial/02_collection.md")]
@@ -23,8 +23,6 @@ pub mod _02_collection {}
 #[doc = doc_image!("query_falloff_x", "rust/docs/images/query_falloff_x.jpg")]
 #[doc = doc_image!("query_zoom_out", "rust/docs/images/query_zoom_out.jpg")]
 #[doc = doc_image!("query_merge", "rust/docs/images/query_merge.jpg")]
-#[doc = doc_image!("query_intersection", "rust/docs/images/query_intersection.jpg")]
-#[doc = doc_image!("query_difference", "rust/docs/images/query_difference.jpg")]
 pub mod _03_query {}
 
 #[doc = include_str!("../docs/tutorial/04_geometry.md")]

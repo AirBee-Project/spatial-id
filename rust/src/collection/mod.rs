@@ -2,18 +2,17 @@
 
 #[cfg(feature = "disk")]
 pub mod disk;
-// 書き込み側は disk だけが使うので、http だけのときは使われない
-#[cfg(any(feature = "disk", feature = "http"))]
-#[cfg_attr(not(feature = "disk"), allow(dead_code))]
-mod format;
+pub(crate) mod format;
 #[cfg(feature = "http")]
 pub mod http;
 mod iter;
 pub(crate) mod json;
 pub mod mem;
-pub(crate) mod time_reconstruct;
+pub(crate) mod time_interval;
 
-pub use self::iter::{SpatialIdItem, SpatialIdIter};
+pub use self::format::{DiskValue, ValueType};
+pub use self::iter::{SpatialIdItem, SpatialIdIter, SpatialIdStream};
+pub use spatial_id_derive::DiskValue;
 
 #[cfg(test)]
 #[allow(unused_imports)]

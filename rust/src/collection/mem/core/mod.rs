@@ -1,13 +1,13 @@
-use crate::collection::time_reconstruct;
+use crate::collection::time_interval::Coalescer;
 use crate::id::flex_id::ops::OverlapTargets;
-use crate::{AllowedIntervals, FlexId, RangeId, Side, SingleId, SpatialId, ZoomLevel};
+use crate::{AllowedIntervals, FlexId, RangeId, Side, SpatialId, ZoomLevel};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::convert::Infallible;
 use core::iter::from_fn;
 use core::ops::RangeBounds;
-pub use iter::IntoIter;
-pub(crate) use iter::Iter;
+pub use iter::{IntoIter, Iter};
 use node::{Decision, Node};
 use view::View;
 
@@ -131,15 +131,15 @@ impl<V> FlexTreeCore<V> {
         let mut shifted: Vec<RangeId> = Vec::with_capacity(6);
         for delta in [-1, 1] {
             let mut f = target;
-            if f.move_f(delta).is_ok() {
+            if f.shift_f(delta).is_ok() {
                 shifted.push(f.into());
             }
             let mut y = target;
-            if y.move_y(delta).is_ok() {
+            if y.shift_y(delta).is_ok() {
                 shifted.push(y.into());
             }
             let mut x = target;
-            x.move_x(delta);
+            x.shift_x(delta);
             shifted.push(x.into());
         }
 
@@ -251,45 +251,6 @@ impl<V> FlexTreeCore<V> {
         } else {
             (&mut self.upper_root, FlexId::UPPER_MAX)
         }
-    }
-}
-
-impl<V: PartialEq> FlexTreeCore<V> {
-    /// 時間方向に隣接する同値の [`FlexId`] を結合した [`RangeId`] と値を返す。**ズームレベルは変えない**。
-    ///
-    /// `allowed_intervals` が [`None`] なら、各区間はそれを表せる最も粗い単位（`gcd(開始秒, 幅)`）の1区間になる。
-    /// [`AllowedIntervals`] を渡すと、その候補のうち区間を割り切る最も粗い単位で表す。
-    ///
-    /// [`iter`](Self::iter) が返す [FlexId] は時間を2の冪乗の秒数を持つ `TimeSegment` として持つので、
-    /// `1800` 秒のような単位で入れた ID も、こちらなら元の表記で取り出せる。
-    pub fn reconstructed_time_ranges<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = (RangeId, &'a V)> + 'a {
-        let has_temporal_split = [&self.upper_root, &self.lower_root]
-            .into_iter()
-            .flatten()
-            .any(|root| root.split_dimensions().contains(crate::Dimension::T));
-        time_reconstruct::reconstruct(self.iter(), has_temporal_split, allowed_intervals)
-    }
-
-    /// [`reconstructed_time_ranges`](Self::reconstructed_time_ranges) を、全体の最大ズームレベルに揃えた [`SingleId`] へ展開する。
-    pub fn flat_single_ids<'a>(
-        &'a self,
-        allowed_intervals: Option<&'a AllowedIntervals>,
-    ) -> impl Iterator<Item = (SingleId, &'a V)> + 'a {
-        let max_z = self.max_zoomlevel().unwrap_or(ZoomLevel::MIN).get();
-        self.reconstructed_time_ranges(allowed_intervals)
-            .flat_map(move |(range, value)| {
-                let range = if range.z() == max_z {
-                    range
-                } else {
-                    range
-                        .spatial_children_at_zoom(max_z)
-                        .expect("全体の最大ズームレベルは各RangeIdのズーム以上")
-                };
-                range.single_ids().map(move |id| (id, value))
-            })
     }
 }
 
@@ -533,5 +494,24 @@ fn push_overlapping<'a, V>(
         if region.intersects(t) {
             stack.push((child, region));
         }
+    }
+}
+
+impl<V: PartialEq> FlexTreeCore<V> {
+    /// この木から読んだ `iter` を、木に問い合わせながら時間方向に結合する。
+    pub(crate) fn time_interval<'a>(
+        &'a self,
+        iter: impl Iterator<Item = (FlexId, &'a V)>,
+        allowed: &AllowedIntervals,
+    ) -> impl Iterator<Item = (RangeId, &'a V)> {
+        Coalescer::coalesce(
+            iter.map(Ok),
+            |probe| Ok::<_, Infallible>(self.get_overlapping([probe]).collect()),
+            allowed,
+        )
+        .map(|item| {
+            let Ok(item) = item;
+            item
+        })
     }
 }

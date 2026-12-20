@@ -46,9 +46,7 @@ pub struct FlexId {
     x_index: u32,
     y_zoomlevel: ZoomLevel,
     y_index: u32,
-    #[cfg(feature = "temporal_id")]
     t_zoomlevel: TZoomLevel,
-    #[cfg(feature = "temporal_id")]
     t_index: u64,
 }
 
@@ -60,9 +58,7 @@ impl FlexId {
         x_index: 0,
         y_zoomlevel: ZoomLevel::MIN,
         y_index: 0,
-        #[cfg(feature = "temporal_id")]
         t_zoomlevel: TZoomLevel::MIN,
-        #[cfg(feature = "temporal_id")]
         t_index: 0,
     };
 
@@ -73,9 +69,7 @@ impl FlexId {
         x_index: 0,
         y_zoomlevel: ZoomLevel::MIN,
         y_index: 0,
-        #[cfg(feature = "temporal_id")]
         t_zoomlevel: TZoomLevel::MIN,
-        #[cfg(feature = "temporal_id")]
         t_index: 0,
     };
 
@@ -116,18 +110,8 @@ impl FlexId {
         self.y_zoomlevel.get()
     }
     /// 時間軸のズームレベル。1つの `TimeSegment` は `2^(35 - t_zoomlevel)` 秒。
-    ///
-    /// `temporal_id` feature 無効時は常に `0`（全時間）。
     pub fn t_zoomlevel(&self) -> u8 {
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t_zoomlevel.get()
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            0
-        }
+        self.t_zoomlevel.get()
     }
 
     /// フィールドを宣言順に並べたキー。
@@ -158,17 +142,8 @@ impl FlexId {
     /// この [`FlexId`] の時間インデックス `{t}`。[`t_zoomlevel`](Self::t_zoomlevel) が決める `TimeSegment` 幅を単位とする。
     ///
     /// [`t_zoomlevel`](Self::t_zoomlevel) と対で読めば、木の `TimeSegment` `(zoom, index)` そのもの。
-    /// `temporal_id` feature 無効時は常に `0`（全時間）。
     pub fn t_index(&self) -> u64 {
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t_index
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            0
-        }
+        self.t_index
     }
 
     /// 時間軸の `TimeSegment`（4軸目）を設定した新しい [`FlexId`] を返す（ビルダー形式）。
@@ -200,12 +175,9 @@ impl FlexId {
     /// # バリデーション
     /// - `t_zoomlevel` が `35` を超える場合は [`crate::SpatialIdError::ZOutOfRange`] を返す。
     /// - `t_index` が `2^t_zoomlevel - 1` を超える場合は [`crate::SpatialIdError::TOutOfRange`] を返す。
-    /// - `temporal_id` feature 無効時は全時間以外を [`crate::SpatialIdError::TIntervalError`] で拒否する。
     ///
     /// ```
     /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{FlexId, time::TZoomLevel};
     /// // ズーム25の TimeSegment は 2^(35-25) = 1024 秒幅。
     /// let id = FlexId::new(5, 3, 2, 3, 10, 1).unwrap().time_with_segment(25, 7).unwrap();
@@ -221,7 +193,6 @@ impl FlexId {
     ///
     /// // 秒数のつもりの値はズーム範囲外で弾かれる。
     /// assert!(FlexId::new(5, 3, 2, 3, 10, 1).unwrap().time_with_segment(60, 0).is_err());
-    /// # }
     /// ```
     pub fn time_with_segment(
         self,
@@ -230,33 +201,18 @@ impl FlexId {
     ) -> Result<Self, Error> {
         let tz = TZoomLevel::new(t_zoomlevel.into())?;
         tz.check_index(t_index)?;
-
-        // 無効時の木はT軸を分割しないため、受け付けると挿入した時間区間がエラーも警告もなく
-        // 全時間へ広がる（例: 1/4区間を入れると4倍になって戻る）。
-        #[cfg(not(feature = "temporal_id"))]
-        if tz.get() != 0 || t_index != 0 {
-            return Err(crate::SpatialIdError::TIntervalError {
-                i: tz.segment_seconds(),
-            }
-            .into());
-        }
-
         Ok(unsafe { self.time_with_segment_unchecked(tz.get(), t_index) })
     }
 
     /// 時間の指定を外し、全時間へ戻した新しい [`FlexId`] を返す。
     ///
     /// ```
-    /// # use spatial_id::SpatialId;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// # use spatial_id::{FlexId, SpatialId, time::TZoomLevel};
     /// let id = FlexId::new(5, 3, 2, 3, 10, 1)
     ///     .unwrap()
     ///     .time_with_segment(TZoomLevel::new(25).unwrap(), 7)
     ///     .unwrap();
     /// assert!(id.time_cleared().time_is_whole());
-    /// # }
     /// ```
     pub fn time_cleared(self) -> Self {
         unsafe { self.time_with_segment_unchecked(0, 0) }
@@ -268,29 +224,10 @@ impl FlexId {
     ///
     /// - `zoom` は [`TZoomLevel::MAX`]（35）以下でなければならない。
     /// - `index` は `2^zoom - 1` 以下でなければならない。
-    /// - `temporal_id` feature が無効な場合、`zoom == 0 && index == 0` でなければならない。
-    pub(crate) unsafe fn time_with_segment_unchecked(
-        #[cfg_attr(not(feature = "temporal_id"), allow(unused_mut))] mut self,
-        zoom: u8,
-        index: u64,
-    ) -> Self {
+    pub(crate) unsafe fn time_with_segment_unchecked(mut self, zoom: u8, index: u64) -> Self {
         debug_assert!(TZoomLevel::new(zoom).is_ok_and(|z| z.check_index(index).is_ok()));
-
-        #[cfg(feature = "temporal_id")]
-        {
-            self.t_zoomlevel = unsafe { TZoomLevel::new_unchecked(zoom) };
-            self.t_index = index;
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            debug_assert!(
-                zoom == 0 && index == 0,
-                "temporal_id 無効時に TimeSegment ({zoom}, {index}) を設定しようとした"
-            );
-            let _ = (zoom, index);
-        }
-
+        self.t_zoomlevel = unsafe { TZoomLevel::new_unchecked(zoom) };
+        self.t_index = index;
         self
     }
 
@@ -323,9 +260,7 @@ impl FlexId {
             x_index: self.x_index,
             y_zoomlevel: self.y_zoomlevel,
             y_index: self.y_index,
-            #[cfg(feature = "temporal_id")]
             t_zoomlevel: self.t_zoomlevel,
-            #[cfg(feature = "temporal_id")]
             t_index: self.t_index,
         })
     }
@@ -346,9 +281,7 @@ impl FlexId {
             x_index,
             y_zoomlevel: self.y_zoomlevel,
             y_index: self.y_index,
-            #[cfg(feature = "temporal_id")]
             t_zoomlevel: self.t_zoomlevel,
-            #[cfg(feature = "temporal_id")]
             t_index: self.t_index,
         })
     }
@@ -369,9 +302,7 @@ impl FlexId {
             x_index: self.x_index,
             y_zoomlevel,
             y_index,
-            #[cfg(feature = "temporal_id")]
             t_zoomlevel: self.t_zoomlevel,
-            #[cfg(feature = "temporal_id")]
             t_index: self.t_index,
         })
     }
@@ -380,7 +311,6 @@ impl FlexId {
     ///
     /// 再検証を省ける理由は [`split_f`](Self::split_f) と同じ
     /// （インデックスを2倍して `side` を足すと過不足なく1段深い範囲になる）。
-    #[cfg(feature = "temporal_id")]
     #[inline]
     pub(crate) fn split_t(&self, side: Side) -> Option<FlexId> {
         let t_zoomlevel = self.t_zoomlevel.deeper()?;
@@ -400,16 +330,6 @@ impl FlexId {
             t_zoomlevel,
             t_index,
         })
-    }
-
-    /// 時間軸で二つに切り分ける。
-    ///
-    /// `temporal_id` feature 無効時は時間軸が存在せず、全時間は分割できないので常に
-    /// [`None`]。木も3軸なのでこの経路には来ない。
-    #[cfg(not(feature = "temporal_id"))]
-    #[inline]
-    pub(crate) fn split_t(&self, _side: Side) -> Option<FlexId> {
-        None
     }
 
     /// `dimension` 方向のズームレベルを返す。軸を値で選ぶ必要があるFlexTreeの実装用。
@@ -444,8 +364,6 @@ impl FlexId {
                 .iter()
                 .all(|&d| zoom[d as usize] <= self.zoomlevel_on(d))
         );
-        #[cfg(not(feature = "temporal_id"))]
-        let _ = t;
         // SAFETY: 祖先のズームは自身のズーム以下なので、どれも有効なズームレベル
         unsafe {
             FlexId {
@@ -455,9 +373,7 @@ impl FlexId {
                 x_index: self.x_index >> (self.x_zoomlevel() - x),
                 y_zoomlevel: ZoomLevel::new_unchecked(y),
                 y_index: self.y_index >> (self.y_zoomlevel() - y),
-                #[cfg(feature = "temporal_id")]
                 t_zoomlevel: TZoomLevel::new_unchecked(t),
-                #[cfg(feature = "temporal_id")]
                 t_index: self.t_index >> (self.t_zoomlevel() - t),
             }
         }
@@ -521,8 +437,7 @@ impl FlexId {
     /// FlexId の PartialOrd に沿って並べ替えるためのキーを返す。
     ///
     /// 先に割る位置を上位ビットとし、各位置の側（上側なら 1、割られていなければ 0）を並べた値。
-    /// FlexId の Z-order 列（[`QueryIter`](crate::query::QueryIter) が満たす列）は、
-    /// このキーの狭義の昇順に並ぶ。
+    /// FlexId の Z-order 列は、このキーの狭義の昇順に並ぶ。
     #[cfg(any(feature = "unstable", test))]
     pub fn zorder_key(&self) -> u128 {
         /// 下位 30 ビットを `b_29` が bit 116、`b_0` が bit 0 に来るよう 4 ビットおきに広げる。
@@ -549,6 +464,83 @@ impl FlexId {
             | spread_4_u32(t_top30);
 
         ((self.root_index() as u128) << 125) | (interleaved_30 << 5) | t_bot5
+    }
+
+    /// カノニカル列で自身が出てきた時点で、もう出てこない領域を返す。
+    ///
+    /// 同じ FlexTree のカノニカル列について、自身以外のデータ `t` は次の 3 つが同値になる。
+    ///
+    /// 1. `t` は自身より前に出てくる。
+    /// 2. `t` は、返した領域のどれかと重なる。
+    /// 3. `t` は、返した領域のどれかに含まれる。
+    ///
+    /// よって返した領域と重なるデータは自身のあとには出てこない。返す領域は互いに重ならず、
+    /// カノニカル列の順（浅い位置から深い位置の順）に並ぶ。
+    ///
+    /// 全空間は [`UPPER_MAX`](Self::UPPER_MAX)・[`LOWER_MAX`](Self::LOWER_MAX) の 2 つのルートにこの順で分かれるので、
+    /// 自身が [`LOWER_MAX`](Self::LOWER_MAX) 側にあれば、先頭に [`UPPER_MAX`](Self::UPPER_MAX) 全体を返す。
+    ///
+    /// 個数は経路上の配置コード 1 の数で、各次元のインデックスの 1 のビット数の和
+    /// （と、[`LOWER_MAX`](Self::LOWER_MAX) 側なら 1）に等しい。
+    ///
+    /// ```ignore
+    /// // F, X, Y の順に 1 段ずつ割り、配置コードは 1, 0, 1。
+    /// let s = FlexId::new(1, 1, 1, 0, 1, 1).unwrap();
+    /// let passed: Vec<FlexId> = s.flextree_passed_regions().collect();
+    /// assert_eq!(
+    ///     passed,
+    ///     [
+    ///         FlexId::new(1, 0, 0, 0, 0, 0).unwrap(), // F で下側に外れた子
+    ///         FlexId::new(1, 1, 1, 0, 1, 0).unwrap(), // Y で下側に外れた子
+    ///     ]
+    /// );
+    /// ```
+    #[cfg(test)]
+    pub(crate) fn flextree_passed_regions(&self) -> impl ExactSizeIterator<Item = FlexId> {
+        let id = *self;
+        let in_lower_root = id.root_index() == 1;
+        // F はルート（符号）より下の `f_zoomlevel` ビットだけが配置コード
+        let f_bits = (id.f_index() as u32) & ((1u32 << id.f_zoomlevel()) - 1);
+        let ones = f_bits.count_ones()
+            + id.x_index().count_ones()
+            + id.y_index().count_ones()
+            + id.t_index().count_ones();
+
+        // 経路上で次に調べる位置。ズーム深さ `depth` で `Dimension::ALL[dim]` を割る位置で、
+        // FlexId の PartialOrd の順（深さ順、同じ深さなら F→X→Y→T）に進む。
+        let (mut depth, mut dim) = (0u8, 0usize);
+        (0..ones as usize + usize::from(in_lower_root)).map(move |i| {
+            if in_lower_root && i == 0 {
+                return FlexId::UPPER_MAX;
+            }
+            // 残りの個数ぶんしか呼ばれないので、この先に配置コード 1 の位置が必ずある
+            loop {
+                let (d, dimension) = (depth, Dimension::ALL[dim]);
+                dim += 1;
+                if dim == Dimension::ALL.len() {
+                    dim = 0;
+                    depth += 1;
+                }
+
+                let z = id.zoomlevel_on(dimension);
+                if d >= z || (id.index_on(dimension) >> (z - 1 - d)) & 1 == 0 {
+                    continue;
+                }
+
+                // この位置で割った側（上側）の子。各次元はこの位置までに割り終えたぶんだけ深い。
+                let zoom =
+                    Dimension::ALL.map(|e| id.zoomlevel_on(e).min(d + u8::from(e <= dimension)));
+                let mut q = id.ancestor_at(zoom);
+                // 最後に割った次元の配置コードを 1 から 0 へ反転し、下側に外れた子にする
+                match dimension {
+                    Dimension::F => q.f_index &= !1,
+                    Dimension::X => q.x_index &= !1,
+                    Dimension::Y => q.y_index &= !1,
+                    Dimension::T => q.t_index &= !1,
+                }
+                return q;
+            }
+        })
     }
 
     /// FlexId の PartialOrd における `self` と `other` の関係を求める。
@@ -661,7 +653,6 @@ impl FlexId {
             &mut best_dim,
         );
 
-        #[cfg(feature = "temporal_id")]
         {
             let (za, zb) = (self.t_zoomlevel(), other.t_zoomlevel());
             let deepest = za.min(zb);
@@ -783,14 +774,10 @@ impl FlexId {
         if dimensions.contains(Dimension::Y) {
             let z = self.y_zoomlevel();
             if z < best_z {
-                #[cfg(feature = "temporal_id")]
-                {
-                    best_z = z;
-                }
+                best_z = z;
                 best_dim = Dimension::Y;
             }
         }
-        #[cfg(feature = "temporal_id")]
         if dimensions.contains(Dimension::T) {
             let z = self.t_zoomlevel();
             if z < best_z {
@@ -868,17 +855,7 @@ impl FlexId {
     }
 }
 
-/// `temporal_id` feature 無効時に時間軸ぶんのメモリが本当に消えていることを固定する。
-///
-/// `t_zoomlevel` / `t_index` を `cfg` で除外し忘れると、時間を使わない場合でも
-/// [`FlexId`] 1個あたり8バイト（および走査スタックのメモリ領域）を余分に消費する。
-/// 有効時の24バイトは `3軸(4+4+4) + ズーム3 + Tズーム1 + パディング + t_index(8)`。
-#[cfg(not(feature = "temporal_id"))]
-const _: () = assert!(
-    core::mem::size_of::<FlexId>() == 16,
-    "temporal_id 無効時の FlexId は空間3軸ぶん（16バイト）でなければならない"
-);
-#[cfg(feature = "temporal_id")]
+/// 24バイトは `3軸(4+4+4) + ズーム3 + Tズーム1 + パディング + t_index(8)`。
 const _: () = assert!(
     core::mem::size_of::<FlexId>() == 24,
     "FlexId のサイズが変わった。木の走査スタックに直結するので意図した変更か確認すること"

@@ -14,15 +14,9 @@ use crate::{SpatialIdError, error::Error};
 /// | [`HOUR`](Self::HOUR) | 3600 |
 /// | [`MINUTE`](Self::MINUTE) | 60 |
 /// | [`SECOND`](Self::SECOND) | 1 |
-#[cfg(feature = "temporal_id")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]
 pub struct Interval(u64);
-
-/// `temporal_id` feature 無効時の [`Interval`]。常に全時間を表すサイズ0のスタブ。
-#[cfg(not(feature = "temporal_id"))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Interval;
 
 impl Interval {
     /// このライブラリが扱える最大の時間間隔＝全時間の秒数
@@ -33,23 +27,15 @@ impl Interval {
     pub const MAX_POW: u8 = 35;
 
     /// 全時間（`2^35` 秒）。時間を指定していない ID はこの値を持つ。
-    #[cfg(feature = "temporal_id")]
     pub const WHOLE: Interval = Interval(Self::MAX_SECONDS);
-    /// 全時間。`temporal_id` feature 無効時に唯一有効な値。
-    #[cfg(not(feature = "temporal_id"))]
-    pub const WHOLE: Interval = Interval;
 
     /// 1日（86400秒）。
-    #[cfg(feature = "temporal_id")]
     pub const DAY: Interval = Interval(86_400);
     /// 1時間（3600秒）。
-    #[cfg(feature = "temporal_id")]
     pub const HOUR: Interval = Interval(3_600);
     /// 1分（60秒）。
-    #[cfg(feature = "temporal_id")]
     pub const MINUTE: Interval = Interval(60);
     /// 1秒。
-    #[cfg(feature = "temporal_id")]
     pub const SECOND: Interval = Interval(1);
 
     /// 秒数から [`Interval`] を作成する。
@@ -57,52 +43,26 @@ impl Interval {
     /// # バリデーション
     /// - `seconds` が `0`、または [`MAX_SECONDS`](Self::MAX_SECONDS) を超える場合は
     ///   [`SpatialIdError::TIntervalError`] を返す。
-    /// - `temporal_id` feature 無効時は [`MAX_SECONDS`](Self::MAX_SECONDS) 以外を拒否する。
     ///
     /// ```
     /// # use spatial_id::time::Interval;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// assert_eq!(Interval::new(3600).unwrap(), Interval::HOUR);
     /// // 仕様どおり、候補以外の秒数も許容する。
     /// assert_eq!(Interval::new(1800).unwrap().seconds(), 1800);
     /// assert!(Interval::new(0).is_err());
-    /// # }
     /// ```
     pub const fn new(seconds: u64) -> Result<Interval, Error> {
-        #[cfg(feature = "temporal_id")]
-        {
-            if seconds == 0 || seconds > Self::MAX_SECONDS {
-                return Err(Error::SpatialId(SpatialIdError::TIntervalError {
-                    i: seconds,
-                }));
-            }
-            Ok(Interval(seconds))
+        if seconds == 0 || seconds > Self::MAX_SECONDS {
+            return Err(Error::SpatialId(SpatialIdError::TIntervalError {
+                i: seconds,
+            }));
         }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            if seconds == Self::MAX_SECONDS {
-                Ok(Interval)
-            } else {
-                Err(Error::SpatialId(SpatialIdError::TIntervalError {
-                    i: seconds,
-                }))
-            }
-        }
+        Ok(Interval(seconds))
     }
 
     /// この [`Interval`] の秒数。
     pub const fn seconds(self) -> u64 {
-        #[cfg(feature = "temporal_id")]
-        {
-            self.0
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            Self::MAX_SECONDS
-        }
+        self.0
     }
 
     /// この [`Interval`] の秒数が2の冪乗であるかを判定する。
@@ -112,15 +72,7 @@ impl Interval {
     /// 2の冪乗でない秒数（例: 30分 = 1800秒）を指定した場合、このメソッドは `false` を返し、
     /// 内部で最大十数個の `TimeSegment` に分解されるため処理コストが比例して増大する。
     pub const fn is_power_of_two(self) -> bool {
-        #[cfg(feature = "temporal_id")]
-        {
-            self.0.is_power_of_two()
-        }
-
-        #[cfg(not(feature = "temporal_id"))]
-        {
-            true
-        }
+        self.0.is_power_of_two()
     }
 
     /// この単位で、Unix 時刻（秒）が属する時間区間のインデックス `{t}` を返す。
@@ -129,11 +81,8 @@ impl Interval {
     ///
     /// ```
     /// # use spatial_id::time::Interval;
-    /// # #[cfg(feature = "temporal_id")]
-    /// # {
     /// assert_eq!(Interval::HOUR.index_of(7_300), 2);
     /// assert_eq!(Interval::new(1800).unwrap().index_of(1_457_482_000), 809_712);
-    /// # }
     /// ```
     pub const fn index_of(self, unix_seconds: u64) -> u64 {
         unix_seconds / self.seconds()
@@ -162,10 +111,6 @@ impl Interval {
 
 impl Default for Interval {
     /// [`WHOLE`](Self::WHOLE)（時間指定なし）。
-    ///
-    /// `temporal_id` feature の有無に関わらず定義する（無効時は derive していた頃、
-    /// 有効時には無かった。feature の有無で trait 実装が増減すると、ジェネリックコードが
-    /// 一方の構成でだけ壊れるため揃えている）。
     fn default() -> Self {
         Self::WHOLE
     }
@@ -205,7 +150,7 @@ macro_rules! impl_try_from_integer {
 
 impl_try_from_integer!(u8, u16, u32, u128, usize, i8, i16, i32, i64, i128, isize);
 
-#[cfg(all(test, feature = "temporal_id"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -254,7 +199,7 @@ mod tests {
 /// 型ごとに「表せる時間の形」は違う（単一の `{i}/{t}` / 範囲 / `TimeSegment` 1個）が、**入口の名前と失敗の
 /// 仕方は同じ**であるべき。特定の型だけに追加された補助コンストラクタや、[`Option`] と [`Result`] の
 /// 混在を防ぐための回帰テストである。
-#[cfg(all(test, feature = "temporal_id"))]
+#[cfg(test)]
 mod api_symmetry {
     use crate::{FlexId, Interval, RangeId, SingleId, SpatialId};
 
