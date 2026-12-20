@@ -1,7 +1,8 @@
 use alloc::vec::Vec;
 
+use super::DIVIDE_NUM;
 use crate::{
-    Coordinate, CoverRangeIds, CoverSingleIds, Cylinder, Error, RangeId, Shape, SingleId,
+    Coordinate, CoverRangeIds, CoverSingleIds, Cylinder, Error, Line, RangeId, Shape, SingleId,
     SpatialIdMap,
 };
 
@@ -28,9 +29,17 @@ impl CoverSingleIds for Cylinder {
         F: FnMut(Self::Value<'a>) -> V + 'a,
     {
         let value = f(());
-        let solid = self.rough_solid();
-        #[allow(clippy::needless_collect)]
-        let ids: Vec<_> = solid.cover_single_ids(z)?.collect();
+        // 半径が 0 またはほぼ 0 の場合は面が作れないため、中心線の線分として扱う。
+        // 高さが 0 またはほぼ 0 の場合は側面が作れないため、円盤として扱う。
+        let ids: Vec<_> = if self.is_thin() {
+            Line::new([self.start, self.end])
+                .cover_single_ids(z)?
+                .collect()
+        } else if self.is_flat() {
+            self.rough_disk(DIVIDE_NUM).cover_single_ids(z)?.collect()
+        } else {
+            self.rough_solid().cover_single_ids(z)?.collect()
+        };
         Ok(ids.into_iter().map(move |id| (id, value.clone())))
     }
 
@@ -63,9 +72,22 @@ impl CoverRangeIds for Cylinder {
         F: FnMut(Self::Value<'a>) -> V + 'a,
     {
         let value = f(());
-        let solid = self.rough_solid();
-        #[allow(clippy::needless_collect)]
-        let ids: Vec<_> = solid.cover_range_ids(z)?.collect();
+        // 半径が 0 またはほぼ 0 の場合は面が作れないため、中心線の線分として扱う。
+        // 高さが 0 またはほぼ 0 の場合は側面が作れないため、円盤として扱う。
+        // 線分や円盤は厚みがなく RangeId にまとめる利点が小さいため、SingleId をそのまま変換する。
+        let ids: Vec<RangeId> = if self.is_thin() {
+            Line::new([self.start, self.end])
+                .cover_single_ids(z)?
+                .map(RangeId::from)
+                .collect()
+        } else if self.is_flat() {
+            self.rough_disk(DIVIDE_NUM)
+                .cover_single_ids(z)?
+                .map(RangeId::from)
+                .collect()
+        } else {
+            self.rough_solid().cover_range_ids(z)?.collect()
+        };
         Ok(ids.into_iter().map(move |id| (id, value.clone())))
     }
 }

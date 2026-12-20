@@ -2,4 +2,6 @@
 source: src/geometry/shape/triangle/tests.rs
 expression: "sorted_ids(&tri, 25)"
 ---
-[]
+[
+    "25/0/29804351/13213024",
+]

@@ -24,10 +24,19 @@ export class Tube {
   /**
    * 折れ線の頂点と半径から {@link Tube} を作成する。
    *
-   * @throws {@link GeometryError} `RadiusNegative` `radiusM` が正でない（`NaN` を含む）とき
+   * 半径は `0` も受け付ける。半径が `0` またはほぼ `0` の場合は、中心線の折れ線として扱われる。
+   *
+   * @throws {@link GeometryError} `TubeTooFewPoints` `points` が空のとき
+   * @throws {@link GeometryError} `RadiusNegative` `radiusM` が負または `NaN` のとき
    */
   public static create(points: readonly Coordinate[], radiusM: number): Tube {
-    if (!(radiusM > 0)) {
+    if (points.length === 0) {
+      throw new GeometryError({
+        kind: "TubeTooFewPoints",
+        count: points.length,
+      });
+    }
+    if (!(radiusM >= 0)) {
       throw new GeometryError({ kind: "RadiusNegative", radius: radiusM });
     }
     return new Tube([...points], radiusM);
@@ -35,15 +44,12 @@ export class Tube {
 
   /**
    * 管が覆う {@link SingleId} を返す。内部も含む。
-   * 頂点ごとの球と、隣り合う頂点を結ぶ円柱の結果を合わせる。頂点がなければ空。
+   * 頂点ごとの球と、隣り合う頂点を結ぶ円柱の結果を合わせる。
    *
    * @throws {@link spatial-id!SpatialIdError} `ZOutOfRange` `z` が範囲外のとき
    */
   public coverSingleIds(z: number): SingleId[] {
     const zoom = ZoomLevel.create(z);
-    if (this.points.length === 0) {
-      return [];
-    }
     const ids = callGeometryWasm(() =>
       wasm().geometryTubeCoverSingleIds(
         encodeCoords(this.points),

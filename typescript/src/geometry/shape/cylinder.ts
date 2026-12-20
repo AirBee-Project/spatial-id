@@ -33,14 +33,16 @@ export class Cylinder extends Shape {
   /**
    * 両端の中心と半径から {@link Cylinder} を作成する。
    *
-   * @throws {@link GeometryError} `RadiusNegative` `radiusM` が正でない（`NaN` を含む）とき
+   * 半径は `0` も受け付ける。半径が `0` またはほぼ `0` の場合は、中心線の線分として扱われる。
+   *
+   * @throws {@link GeometryError} `RadiusNegative` `radiusM` が負または `NaN` のとき
    */
   public static create(
     start: Coordinate,
     end: Coordinate,
     radiusM: number,
   ): Cylinder {
-    if (!(radiusM > 0)) {
+    if (!(radiusM >= 0)) {
       throw new GeometryError({ kind: "RadiusNegative", radius: radiusM });
     }
     return new Cylinder(start, end, radiusM);
@@ -61,6 +63,8 @@ export class Cylinder extends Shape {
   /**
    * ズームレベル `z` のボクセルに対して十分細かくなるよう、分割数を増やした近似の面を返す。
    * 分割数は 57 以上で、半径が大きいほど増える。
+   * 高さが `0` またはほぼ `0` の場合は円盤を表す {@link Polygon} を 1 つだけ返し、
+   * 半径が `0` またはほぼ `0` の場合は空を返す。
    *
    * @throws {@link spatial-id!SpatialIdError} `ZOutOfRange` `z` が範囲外のとき
    */

@@ -75,6 +75,10 @@ fn to_structured_error(err: Error) -> JsValue {
                 GeometryError::PolygonSelfIntersecting => {
                     set_prop(&obj, "kind", JsValue::from_str("PolygonSelfIntersecting"));
                 }
+                GeometryError::TubeTooFewPoints { count } => {
+                    set_prop(&obj, "kind", JsValue::from_str("TubeTooFewPoints"));
+                    set_prop(&obj, "count", JsValue::from_f64(count as f64));
+                }
                 other => return JsError::new(&other.to_string()).into(),
             }
         }
