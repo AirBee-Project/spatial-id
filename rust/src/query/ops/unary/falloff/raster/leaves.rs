@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 ///
 /// タイルをカノニカル列の順に並べ、各タイルを [`Splitter::split`] でカノニカル列の FlexId に分け、木を下から一括で組む。
 /// 隣のタイルとまとめられる区画は、木を組むときにまとめられる。
-/// 分けた FlexId は一定数のタイルごとに木へ渡して手放すので、全タイル分を一度には持たない。
+/// 連続したタイルの区切りごとに並列に木を組み、最後に重ねる。区切りの木は重ならないので、重ねるときは境目だけをたどる。
 pub(super) fn to_map<C: Cell, V: SafeValue + 'static>(grid: Grid<C>, geo: Geo) -> SpatialIdMap<V> {
     let mut tiles: Vec<(u128, Key, Box<[C]>)> = grid
         .into_iter()
@@ -33,21 +33,14 @@ pub(super) fn to_map<C: Cell, V: SafeValue + 'static>(grid: Grid<C>, geo: Geo) -
     #[cfg(feature = "rayon")]
     {
         use rayon::prelude::*;
-        // 木は先頭から順に組むので、タイルを区切って並列に分け、分け終えた区切りから順に渡す。
-        // 区切りごとに並列の計算が待ち合わせるので、1 段だけなら少し遅くなる。
-        // その代わり、全タイルの FlexId を一度にためず、渡したタイルもその場で解放するので、使うメモリが減る
-        const BATCH: usize = 256;
-        let mut tiles = tiles.into_iter();
-        core::iter::from_fn(|| {
-            let batch: Vec<_> = tiles.by_ref().take(BATCH).collect();
-            if batch.is_empty() {
-                return None;
-            }
-            let pieces: Vec<(FlexId, V)> = batch.par_iter().flat_map_iter(per_tile).collect();
-            Some(pieces)
-        })
-        .flatten()
-        .collect()
+        const GROUP: usize = 256;
+        tiles
+            .par_chunks(GROUP)
+            .map(|group| group.iter().flat_map(per_tile).collect::<SpatialIdMap<V>>())
+            .reduce(SpatialIdMap::new, |mut map, other| {
+                map.merge_with(&other, |value, _| value.clone());
+                map
+            })
     }
     #[cfg(not(feature = "rayon"))]
     {
