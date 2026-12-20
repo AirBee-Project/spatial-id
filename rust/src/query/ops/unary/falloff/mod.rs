@@ -1,5 +1,6 @@
 pub(crate) mod primitive;
 pub(crate) mod query;
+mod raster;
 
 #[cfg(test)]
 mod test;
@@ -133,6 +134,20 @@ pub struct Falloff<P> {
     _marker: PhantomData<fn() -> P>,
 }
 
+// `derive` では `P: Clone` を求めてしまうので、手で実装する
+impl<P> Clone for Falloff<P> {
+    fn clone(&self) -> Self {
+        Self {
+            axis: self.axis,
+            z: self.z,
+            radius: self.radius,
+            direction: self.direction,
+            pattern: self.pattern,
+            _marker: PhantomData,
+        }
+    }
+}
+
 impl<P> Falloff<P> {
     pub fn new<T: Into<u8>>(
         axis: FalloffAxis,
@@ -230,18 +245,31 @@ impl<P> Falloff<P> {
     }
 }
 
-impl<V: SafeValue + 'static, P> UnaryOperator<V> for Falloff<P>
-where
-    V: Add<Output = V>
-        + Sub<Output = V>
-        + Mul<Output = V>
-        + Div<Output = V>
-        + Rem<Output = V>
-        + TryFrom<u64>
-        + Clone,
-    P: MergePolicy<V>,
-{
-    fn run<'a>(&'a self, input: QueryIter<'a, V>) -> Result<QueryIter<'a, V>, Error> {
+impl<P> Falloff<P> {
+    fn raster_step(&self) -> raster::Step {
+        raster::Step {
+            axis: self.axis,
+            z: self.z.get(),
+            radius: self.radius,
+            direction: self.direction,
+            pattern: self.pattern,
+        }
+    }
+
+    /// 入力の要素ごとに移した FlexId を木へ挿入して求める。どの集約規則・値の型でも使える。
+    fn run_tree<'a, V>(&'a self, input: QueryIter<'a, V>) -> Result<QueryIter<'a, V>, Error>
+    where
+        V: SafeValue
+            + 'static
+            + Add<Output = V>
+            + Sub<Output = V>
+            + Mul<Output = V>
+            + Div<Output = V>
+            + Rem<Output = V>
+            + TryFrom<u64>
+            + Clone,
+        P: MergePolicy<V>,
+    {
         if self.radius == 0 {
             return Ok(input);
         }
@@ -269,6 +297,34 @@ where
             .collect();
         Ok(resolved.into())
     }
+}
+
+impl<V: SafeValue + 'static, P> UnaryOperator<V> for Falloff<P>
+where
+    V: Add<Output = V>
+        + Sub<Output = V>
+        + Mul<Output = V>
+        + Div<Output = V>
+        + Rem<Output = V>
+        + TryFrom<u64>
+        + Clone,
+    P: MergePolicy<V>,
+{
+    fn run<'a>(&'a self, input: QueryIter<'a, V>) -> Result<QueryIter<'a, V>, Error> {
+        if self.radius == 0 {
+            return Ok(input);
+        }
+        // 半径が値の型に収まらないときは、どちらの経路でも同じエラーを返す
+        Attenuator::<V>::new(self.radius, self.pattern)?;
+        if !raster::supports::<V, P>() {
+            return self.run_tree(input);
+        }
+        let items = input.collect::<Result<Vec<_>, _>>()?;
+        match raster::try_run::<V, P>(&[self.raster_step()], items, raster::MAX_CELLS) {
+            Ok((table, _)) => Ok(table.into()),
+            Err(items) => self.run_tree(QueryIter::new(items.into_iter().map(Ok))),
+        }
+    }
 
     fn reverse_target(&self, bounds: RangeId, out: &mut Vec<RangeId>) {
         let r = self.radius as i64;
@@ -289,5 +345,82 @@ where
     fn validate(&self) -> Result<(), Error> {
         self.axis.check_radius(self.z, self.radius)?;
         Attenuator::<V>::new(self.radius, self.pattern).map(drop)
+    }
+}
+
+/// 続けて書いた、集約規則が同じ falloff をまとめた演算子。
+///
+/// 段ごとに木へ戻さず、ラスターの経路でタイルのまま続けて求める。ラスターの経路で求められない段だけを木の経路で求め、
+/// 次の段からまたラスターの経路を試す。結果と入力に要る範囲は、段を別々の演算子にしたときと同じになる。
+pub(crate) struct FalloffChain<P> {
+    pub(crate) steps: Vec<Falloff<P>>,
+}
+
+impl<V: SafeValue + 'static, P> UnaryOperator<V> for FalloffChain<P>
+where
+    V: Add<Output = V>
+        + Sub<Output = V>
+        + Mul<Output = V>
+        + Div<Output = V>
+        + Rem<Output = V>
+        + TryFrom<u64>
+        + Clone,
+    P: MergePolicy<V>,
+{
+    fn run<'a>(&'a self, input: QueryIter<'a, V>) -> Result<QueryIter<'a, V>, Error> {
+        // 半径 0 の段は入力をそのまま返すので、求める段から除く
+        let steps: Vec<&'a Falloff<P>> = self.steps.iter().filter(|s| s.radius != 0).collect();
+        let Some(first) = steps.first() else {
+            return Ok(input);
+        };
+        // 段を別々の演算子にしたときと同じ順にエラーを返す。入力を読むのは最初の段だけ
+        Attenuator::<V>::new(first.radius, first.pattern)?;
+        if !raster::supports::<V, P>() {
+            return steps
+                .into_iter()
+                .try_fold(input, |input, step| step.run_tree(input));
+        }
+        let mut items = input.collect::<Result<Vec<_>, _>>()?;
+        for step in &steps[1..] {
+            Attenuator::<V>::new(step.radius, step.pattern)?;
+        }
+
+        let raster_steps: Vec<raster::Step> = steps.iter().map(|s| s.raster_step()).collect();
+        let mut done = 0;
+        loop {
+            let input =
+                match raster::try_run::<V, P>(&raster_steps[done..], items, raster::MAX_CELLS) {
+                    Ok((table, n)) => {
+                        done += n;
+                        if done == steps.len() {
+                            return Ok(table.into());
+                        }
+                        table.into()
+                    }
+                    Err(back) => QueryIter::new(back.into_iter().map(Ok)),
+                };
+            // この段はラスターの経路で求められないので木の経路で求め、次の段からまたラスターの経路を試す
+            let output = steps[done].run_tree(input)?;
+            done += 1;
+            if done == steps.len() {
+                return Ok(output);
+            }
+            items = output.collect::<Result<Vec<_>, _>>()?;
+        }
+    }
+
+    fn reverse_target(&self, output_target: RangeId, out: &mut Vec<RangeId>) {
+        out.extend(UnaryOperator::<V>::input_bounds(self, vec![output_target]));
+    }
+
+    /// 後ろの段から順に、その段の入力に要る範囲へ戻す。段を別々の演算子にしたときと同じ範囲になる。
+    fn input_bounds(&self, bounds: Vec<RangeId>) -> Vec<RangeId> {
+        self.steps.iter().rev().fold(bounds, |bounds, step| {
+            UnaryOperator::<V>::input_bounds(step, bounds)
+        })
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        self.steps.iter().try_for_each(UnaryOperator::<V>::validate)
     }
 }

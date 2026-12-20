@@ -1,8 +1,10 @@
-use super::{Falloff, FalloffAxis, FalloffPattern};
+use super::{Falloff, FalloffAxis, FalloffChain, FalloffPattern};
 use crate::id::helpers::Side;
-use crate::query::QueryNode;
 use crate::query::{Query, merge_policy::MergePolicy};
+use crate::query::{QueryNode, UnaryNode};
 use crate::query::{ReadMode, SafeValue};
+use alloc::sync::Arc;
+use alloc::vec;
 use core::convert::TryFrom;
 use core::ops::{Add, Div, Mul, Rem, Sub};
 
@@ -30,10 +32,24 @@ impl<V: SafeValue + 'static, M: ReadMode> Query<V, M> {
         if matches!(self.0, QueryNode::Error(_)) {
             return self;
         }
-        match Falloff::<P>::new(axis, z, radius, direction, pattern) {
-            Ok(op) => self.wrap_unary(op),
-            Err(e) => Query::new(QueryNode::Error(e)),
+        let step = match Falloff::<P>::new(axis, z, radius, direction, pattern) {
+            Ok(step) => step,
+            Err(e) => return Query::new(QueryNode::Error(e)),
+        };
+        // 直前も集約規則が同じ falloff なら 1 つの演算子にまとめ、段の間で木へ戻さずに求める。
+        // ノードは Arc で共有されうるので、書き換えずに段を足した演算子を同じ入力の上に作る
+        if let QueryNode::Unary(node) = &self.0
+            && let Some(chain) = node
+                .as_any()
+                .downcast_ref::<UnaryNode<FalloffChain<P>, V>>()
+        {
+            let mut steps = chain.op.steps.clone();
+            steps.push(step);
+            let op = FalloffChain { steps };
+            let input = chain.input.clone();
+            return Query::new(QueryNode::Unary(Arc::new(UnaryNode { op, input })));
         }
+        self.wrap_unary(FalloffChain { steps: vec![step] })
     }
 
     /// F方向へ値を減少させる。

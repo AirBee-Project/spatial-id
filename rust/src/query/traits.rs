@@ -4,6 +4,7 @@ use crate::{Error, RangeId};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::any::Any;
 
 /// [`Query`] が扱える値。条件を満たす型には自動で実装される。
 pub trait SafeValue: PartialEq + Clone + Send + Sync {}
@@ -174,6 +175,9 @@ pub(crate) trait DynUnary<Out: SafeValue + 'static>: Send + Sync {
         &'a self,
         bounds: Vec<RangeId>,
     ) -> BoxFuture<'a, Result<QueryIter<'a, Out>, Error>>;
+
+    /// ノードの具体的な型を調べるために返す。続けて書いた falloff を 1 つの演算子にまとめるのに使う。
+    fn as_any(&self) -> &dyn Any;
 }
 
 /// [`UnaryOperator`] とその入力 [`QueryNode`] を [`DynUnary`] にする包み。
@@ -186,7 +190,7 @@ impl<In, Out, O> DynUnary<Out> for UnaryNode<O, In>
 where
     In: SafeValue + 'static,
     Out: SafeValue + 'static,
-    O: UnaryOperator<In, Out>,
+    O: UnaryOperator<In, Out> + 'static,
 {
     fn validate(&self) -> Result<(), Error> {
         self.input.validate()?;
@@ -209,5 +213,9 @@ where
                 .await?;
             self.op.run(input)
         })
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 }
