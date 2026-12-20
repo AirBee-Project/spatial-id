@@ -166,8 +166,12 @@ describe("Sphere", () => {
     );
   });
 
-  it("半径が正でなければ RadiusNegative を投げる", () => {
-    for (const radius of [0, -1, Number.NaN]) {
+  it("半径 0 を受け付け、負数や NaN で RadiusNegative を投げる", () => {
+    const center = coord(35.681236, 139.767125, 10.5);
+    expect(sorted(Sphere.create(center, 0).coverSingleIds(20))).toEqual([
+      center.singleId(20).toString(),
+    ]);
+    for (const radius of [-1, Number.NaN]) {
       expect(
         geometryErrorKind(() => Sphere.create(coord(35, 139, 0), radius)),
       ).toBe("RadiusNegative");
@@ -195,12 +199,28 @@ describe("Cylinder", () => {
     expect(fromSingles.size).toBeGreaterThan(0);
   });
 
-  it("半径が正でなければ RadiusNegative を投げる", () => {
-    expect(
-      geometryErrorKind(() =>
-        Cylinder.create(coord(35, 139, 0), coord(35, 139, 10), 0),
-      ),
-    ).toBe("RadiusNegative");
+  it("半径 0 を受け付け、負数や NaN で RadiusNegative を投げる", () => {
+    const start = coord(35.681, 139.766, 0);
+    const end = coord(35.682, 139.767, 10);
+    const thin = Cylinder.create(start, end, 0);
+    expect(sorted(thin.coverSingleIds(18))).toEqual(
+      sorted(Line.create([start, end]).coverSingleIds(18)),
+    );
+    expect(thin.roughSurfacesWithZ(18)).toHaveLength(0);
+    for (const radius of [-1, Number.NaN]) {
+      expect(geometryErrorKind(() => Cylinder.create(start, end, radius))).toBe(
+        "RadiusNegative",
+      );
+    }
+  });
+
+  it("高さ 0 の円柱は円盤として扱われる", () => {
+    const center = coord(35.681236, 139.767125, 10.5);
+    const flat = Cylinder.create(center, center, 5);
+    expect(flat.roughSurfacesWithZ(18)).toHaveLength(1);
+    expect(sorted(flat.coverSingleIds(18))).toContain(
+      center.singleId(18).toString(),
+    );
   });
 
   it("roughSurfacesWithZ は半径が大きいほど細かく分割する", () => {
@@ -222,8 +242,24 @@ describe("Tube", () => {
     }
   });
 
-  it("頂点がなければ空を返す", () => {
-    expect(Tube.create([], 5).coverSingleIds(18)).toEqual([]);
+  it("頂点が空なら TubeTooFewPoints を投げる", () => {
+    expect(geometryErrorKind(() => Tube.create([], 5))).toBe(
+      "TubeTooFewPoints",
+    );
+  });
+
+  it("半径 0 は折れ線と一致し、負数や NaN で RadiusNegative を投げる", () => {
+    const p0 = coord(35.681236, 139.767125, 10.5);
+    const p1 = coord(35.6815, 139.7675, 20.5);
+    const p2 = coord(35.6818, 139.767125, 10.5);
+    expect(
+      new Set(Tube.create([p0, p1, p2], 0).coverSingleIds(18).map(String)),
+    ).toEqual(new Set(Line.coverPolyline([p0, p1, p2], 18).map(String)));
+    for (const radius of [-1, Number.NaN]) {
+      expect(geometryErrorKind(() => Tube.create([p0], radius))).toBe(
+        "RadiusNegative",
+      );
+    }
   });
 });
 

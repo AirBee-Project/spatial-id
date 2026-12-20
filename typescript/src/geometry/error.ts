@@ -30,7 +30,7 @@ export type GeometryErrorInfo =
       openEdgeCount: number;
     }
   | {
-      /** 半径が正でない。 */
+      /** 半径が負または `NaN`。 */
       kind: "RadiusNegative";
       /** 指定された半径。 */
       radius: number;
@@ -78,6 +78,12 @@ export type GeometryErrorInfo =
   | {
       /** Polygon のリングが自己交差している。 */
       kind: "PolygonSelfIntersecting";
+    }
+  | {
+      /** Tube の中心線を構成する点が 1 つもない。 */
+      kind: "TubeTooFewPoints";
+      /** 指定された点数。 */
+      count: number;
     };
 
 /** 座標や図形の検証で発生するエラー。 */
@@ -102,7 +108,7 @@ export class GeometryError extends Error {
       case "SolidNotWatertight":
         return `Solid is not watertight (closed). Found ${info.openEdgeCount} open edges.`;
       case "RadiusNegative":
-        return `Radius need to be positive (radius = ${info.radius}).`;
+        return `Radius need to be non-negative (radius = ${info.radius}).`;
       case "EpsilonOutOfRange":
         return `Epsilon must be a non-negative finite number (epsilon = ${info.epsilon})`;
       case "FractionalFOutOfRange":
@@ -117,6 +123,8 @@ export class GeometryError extends Error {
         return "Polygon has zero area";
       case "PolygonSelfIntersecting":
         return "Polygon ring is self-intersecting";
+      case "TubeTooFewPoints":
+        return `Tube requires at least 1 point, got ${info.count}`;
     }
   }
 }

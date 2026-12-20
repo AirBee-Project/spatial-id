@@ -25,10 +25,12 @@ export class Sphere extends Shape {
   /**
    * 中心と半径から {@link Sphere} を作成する。
    *
-   * @throws {@link GeometryError} `RadiusNegative` `radiusM` が正でない（`NaN` を含む）とき
+   * 半径は `0` も受け付ける。半径が `0` の場合は、中心の点が属する空間IDを覆う。
+   *
+   * @throws {@link GeometryError} `RadiusNegative` `radiusM` が負または `NaN` のとき
    */
   public static create(center: Coordinate, radiusM: number): Sphere {
-    if (!(radiusM > 0)) {
+    if (!(radiusM >= 0)) {
       throw new GeometryError({ kind: "RadiusNegative", radius: radiusM });
     }
     return new Sphere(center, radiusM);
