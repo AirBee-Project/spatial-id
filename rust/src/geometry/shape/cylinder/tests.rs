@@ -82,6 +82,16 @@ mod cover_single_ids {
         }
     }
 
+    /// 中心線の差が極小（アンダーフロー境界付近）でも panic せず円盤として扱われる
+    #[test]
+    fn flat_cylinder_with_subnormal_axis_does_not_panic() {
+        let start = Coordinate::new(0.0, 0.0, 0.0).unwrap();
+        let end = Coordinate::new(0.0, 0.0, 1e-160).unwrap();
+        let cylinder = Cylinder::new(start, end, 5.0).unwrap();
+        let ids: Vec<_> = cylinder.cover_single_ids(18).unwrap().collect();
+        assert!(!ids.is_empty());
+    }
+
     /// 半径が 0 またはほぼ 0 の円柱は中心線の線分として扱われ、[`crate::Line`] と同じ空間IDを返す
     #[test]
     fn thin_cylinder_matches_line() {
