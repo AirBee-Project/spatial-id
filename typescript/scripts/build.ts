@@ -28,6 +28,7 @@ await build({
     "collection/mem/index": "src/collection/mem/index.ts",
     "collection/http/index": "src/collection/http/index.ts",
     "query/index": "src/query/index.ts",
+    "query/plan/index": "src/query/plan/index.ts",
   },
   format: ["esm", "cjs"],
   // サブパスごとにクラスを複製すると、別のサブパスから渡した値が instanceof で判定できなくなる。

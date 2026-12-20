@@ -18,6 +18,8 @@
  * const risk = await remote.query().merge(local, "sum").get(area);
  * ```
  *
+ * 保存したり、木を辿って表示したりするときは、入力源を持たない演算の木 {@link query/plan!QueryPlan} で組み立てる。
+ *
  * @disableGroups
  * @sortStrategy documents-first
  * @module

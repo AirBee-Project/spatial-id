@@ -1,6 +1,6 @@
 //! spatial-id の [`QueryPlan`] を JS から評価する薄いブリッジ。
 //!
-//! 演算木の解析・型モードの切り替え・実行はすべて `spatial_id::query::QueryPlan` に委譲する。
+//! 演算木の解析・型モードの切り替え・実行はすべて `spatial_id::query::plan::QueryPlan` に委譲する。
 
 use crate::codec::{decode_all, encode_entries};
 use crate::http::{HttpSpatialIdMap, RemoteMap};
@@ -10,9 +10,11 @@ use crate::value::{Failure, Value, check_safe};
 use futures_util::TryStreamExt;
 use futures_util::future::{AbortHandle, Abortable, Aborted};
 use js_sys::{Array, TypeError};
+use spatial_id::collection::ValueType;
 use spatial_id::collection::mem::{SpatialIdMap as InnerMap, SpatialIdSet as InnerSet};
+use spatial_id::query::plan::QueryPlan;
 use spatial_id::query::{
-    Query as Inner, QueryError, QueryOutput, QueryPlan, ReadAsync, ReadMode, ReadSync, Source,
+    Query as Inner, QueryError, QueryOutput, ReadAsync, ReadMode, ReadSync, Source,
 };
 use spatial_id::{FlexId, RangeId};
 use std::collections::HashMap;
@@ -109,15 +111,30 @@ impl Query {
         Ok((id, value))
     }
 
+    fn map_error(e: spatial_id::Error) -> JsValue {
+        match e {
+            spatial_id::Error::Query(QueryError::TypeMismatch(msg)) => TypeError::new(msg).into(),
+            other => JsError::new(&other.to_string()).into(),
+        }
+    }
+
     /// 評価中に覚えた JS 側の失敗や型エラーを適切な JS の例外へ直す。
     fn finish<T>(&self, result: Result<T, spatial_id::Error>) -> Result<T, JsValue> {
         if let Some(error) = self.failure.take() {
             return Err(error);
         }
-        result.map_err(|e| match e {
-            spatial_id::Error::Query(QueryError::TypeMismatch(msg)) => TypeError::new(msg).into(),
-            other => JsError::new(&other.to_string()).into(),
-        })
+        result.map_err(Self::map_error)
+    }
+
+    fn value_type_to_js(value_type: ValueType) -> JsValue {
+        match value_type {
+            ValueType::Enum(variants) => variants
+                .into_iter()
+                .map(JsValue::from)
+                .collect::<Array>()
+                .into(),
+            other => JsValue::from_str(&other.to_string()),
+        }
     }
 }
 
@@ -125,12 +142,42 @@ impl Query {
 impl Query {
     #[wasm_bindgen(constructor)]
     pub fn new(plan_json: &str) -> Result<Query, JsValue> {
-        let plan = QueryPlan::from_json(plan_json).map_err(|e| JsError::new(&e.to_string()))?;
+        let plan =
+            QueryPlan::__from_raw_json(plan_json).map_err(|e| JsError::new(&e.to_string()))?;
         Ok(Self {
             plan,
             sources: HashMap::new(),
             failure: Failure::default(),
         })
+    }
+
+    /// 版付きの JSON `json` の版と型を検証する。
+    #[wasm_bindgen(js_name = validatePlan)]
+    pub fn validate_plan(json: &str) -> Result<(), JsValue> {
+        QueryPlan::from_json(json)
+            .map(drop)
+            .map_err(Self::map_error)
+    }
+
+    /// `plan_json` の型を検証し、出力の値の型を返す。列挙型はバリアントの名前の配列、それ以外は型名の文字列で返す。
+    #[wasm_bindgen(js_name = outputTypeOf, unchecked_return_type = "string | string[]")]
+    pub fn output_type_of(plan_json: &str) -> Result<JsValue, JsValue> {
+        let plan = QueryPlan::__from_raw_json(plan_json).map_err(Self::map_error)?;
+        Ok(Self::value_type_to_js(
+            plan.output_type().map_err(Self::map_error)?,
+        ))
+    }
+
+    /// `plan_json` の入力の名前と値の型の組を、名前の順に返す。
+    #[wasm_bindgen(js_name = inputsOf, unchecked_return_type = "[string, string | string[]][]")]
+    pub fn inputs_of(plan_json: &str) -> Result<Array, JsValue> {
+        let plan = QueryPlan::__from_raw_json(plan_json).map_err(Self::map_error)?;
+        Ok(plan
+            .inputs()
+            .map_err(Self::map_error)?
+            .into_iter()
+            .map(|(name, vt)| Array::of2(&JsValue::from(name), &Self::value_type_to_js(vt)))
+            .collect())
     }
 
     #[wasm_bindgen(js_name = bindMap)]

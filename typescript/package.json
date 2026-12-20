@@ -103,6 +103,17 @@
         "types": "./dist/cjs/query/index.d.ts",
         "default": "./dist/query/index.cjs"
       }
+    },
+    "./query/plan": {
+      "spatial-id-source": "./src/query/plan/index.ts",
+      "import": {
+        "types": "./dist/query/plan/index.d.ts",
+        "default": "./dist/query/plan/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/query/plan/index.d.ts",
+        "default": "./dist/query/plan/index.cjs"
+      }
     }
   },
   "typesVersions": {
@@ -127,6 +138,9 @@
       ],
       "query": [
         "./dist/query/index.d.ts"
+      ],
+      "query/plan": [
+        "./dist/query/plan/index.d.ts"
       ]
     }
   },

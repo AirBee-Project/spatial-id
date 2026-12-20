@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { QueryPlan } from "../../../query/plan/plan.js";
+import type { Query, ReadAsync } from "../../../query/query.js";
 import { SingleId } from "../../../spatial-id/singleId.js";
 import { AllowedIntervals } from "../../../time/allowedIntervals.js";
 import { Interval } from "../../../time/interval.js";
@@ -192,5 +194,34 @@ describe("SpatialIdMap.iter", () => {
     // @ts-expect-error 結合した列の要素は FlexId ではない
     expect(() => merged.flexIds()).toThrow(TypeError);
     expect(() => map.iter().singleIdsAtZoom(99)).toThrow();
+  });
+});
+
+describe("QueryPlan.bind の HTTP のマップ", () => {
+  it("列挙型を名前で照合し、ReadAsync の Query にする", async () => {
+    using map = await SpatialIdMap.open(url, ["high", "low"]);
+    const query: Query<number, ReadAsync> = QueryPlan.input("risk", [
+      "low",
+      "high",
+      "medium",
+    ])
+      .remapOr([["high", 10]], 0, "uint32")
+      .bind({ risk: map });
+    const out = await query.get(high);
+    expect([...out].map(([, value]) => value)).toEqual([10]);
+  });
+
+  it("値の型が入力と合わないマップは結びつけない", async () => {
+    using map = await SpatialIdMap.open(url, ["low", "high"]);
+    expect(() => QueryPlan.input("risk", "uint8").bind({ risk: map })).toThrow(
+      expect.objectContaining({
+        info: expect.objectContaining({ kind: "TypeMismatch" }),
+      }),
+    );
+    expect(() => QueryPlan.input("risk", ["low"]).bind({ risk: map })).toThrow(
+      expect.objectContaining({
+        info: expect.objectContaining({ kind: "TypeMismatch" }),
+      }),
+    );
   });
 });

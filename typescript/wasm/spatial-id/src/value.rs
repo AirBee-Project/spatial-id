@@ -1,5 +1,6 @@
 use js_sys::{RangeError, TypeError};
-use spatial_id::query::{QueryError, QueryValue};
+use spatial_id::query::QueryError;
+use spatial_id::query::plan::QueryValue;
 use std::sync::{Arc, OnceLock};
 use wasm_bindgen::prelude::*;
 
@@ -24,6 +25,9 @@ pub(crate) fn check_safe(value: Value) -> Result<Value, JsErrorKind> {
         Value::Int(n) if n.abs() > MAX_SAFE_INTEGER => Err(JsErrorKind::Range(
             "a query value exceeds the safe integer range",
         )),
+        Value::Uint(_) => Err(JsErrorKind::Range(
+            "a query value exceeds the safe integer range",
+        )),
         other => Ok(other),
     }
 }
@@ -33,6 +37,7 @@ pub(crate) fn to_js(value: &Value) -> JsValue {
         Value::Empty => JsValue::UNDEFINED,
         Value::Bool(b) => JsValue::from_bool(*b),
         Value::Int(n) => JsValue::from_f64(*n as f64),
+        Value::Uint(n) => JsValue::from_f64(*n as f64),
         Value::String(s) => JsValue::from_str(s),
     }
 }

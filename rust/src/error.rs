@@ -70,6 +70,12 @@ pub enum QueryError {
     /// 演算子が要求する値の型と、実際の値の型が一致しないことを示す。
     TypeMismatch(&'static str),
 
+    /// [`QueryPlan`](crate::query::plan::QueryPlan) の入力のうち、入力源を結びつけていないものの名前。
+    UnboundInput(String),
+
+    /// [`QueryPlan`](crate::query::plan::QueryPlan) にない名前の入力に、入力源を結びつけたことを示す。
+    UnusedInput(String),
+
     /// [`Source`](crate::Source) 実装側で発生した読み取りエラー。
     SourceRead(String),
 }
@@ -250,6 +256,8 @@ impl fmt::Display for QueryError {
             QueryError::InvalidParameter(what) => write!(f, "invalid query parameter: {what}"),
             QueryError::InvalidPlan(msg) => write!(f, "invalid query plan: {msg}"),
             QueryError::TypeMismatch(what) => write!(f, "query value type mismatch: {what}"),
+            QueryError::UnboundInput(name) => write!(f, "unbound query input: {name}"),
+            QueryError::UnusedInput(name) => write!(f, "unused query input: {name}"),
             QueryError::SourceRead(msg) => write!(f, "source read failed: {msg}"),
         }
     }

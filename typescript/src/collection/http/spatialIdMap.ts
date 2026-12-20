@@ -38,17 +38,18 @@ export type DiskValueType =
  *
  * @inline
  */
-type DiskValueOf<T extends DiskValueType> = T extends readonly (infer N)[]
-  ? N
-  : T extends Readonly<Record<string, infer E>>
-    ? E
-    : T extends "empty"
-      ? undefined
-      : T extends "boolean"
-        ? boolean
-        : T extends "string"
-          ? string
-          : number;
+export type DiskValueOf<T extends DiskValueType> =
+  T extends readonly (infer N)[]
+    ? N
+    : T extends Readonly<Record<string, infer E>>
+      ? E
+      : T extends "empty"
+        ? undefined
+        : T extends "boolean"
+          ? boolean
+          : T extends "string"
+            ? string
+            : number;
 
 /**
  * disk 形式のファイルを HTTP の Range リクエストで読む、読み取り専用のマップ。
@@ -73,9 +74,12 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
   implements AsyncIterable<[RangeId, V]>, Disposable
 {
   private owner: RawOwner<RawHttpMap>;
+  /** 開くときに指定した値の型。 */
+  public readonly valueType: DiskValueType;
 
-  private constructor(raw: RawHttpMap) {
+  private constructor(raw: RawHttpMap, valueType: DiskValueType) {
     this.owner = new RawOwner(raw);
+    this.valueType = valueType;
   }
 
   /**
@@ -107,7 +111,7 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
     const http = wasm().HttpSpatialIdMap;
     const resolved = resolveUrl(url);
     if (typeof valueType === "string") {
-      return new SpatialIdMap(await http.open(resolved, valueType));
+      return new SpatialIdMap(await http.open(resolved, valueType), valueType);
     }
     // 型を無視した JS から数値や Date 等を渡されると、Object.values が空配列を返して列挙型として開いてしまう
     if (typeof valueType !== "object" || valueType === null) {
@@ -127,7 +131,7 @@ export class SpatialIdMap<V extends SpatialIdValue = number>
     if (!variants.every((name) => typeof name === "string")) {
       throw new TypeError("enum variants must be strings");
     }
-    return new SpatialIdMap(await http.openEnum(resolved, variants));
+    return new SpatialIdMap(await http.openEnum(resolved, variants), valueType);
   }
 
   /**
