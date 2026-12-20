@@ -99,7 +99,7 @@ impl Cylinder {
         let d_north = (self.end.latitude() - self.start.latitude()).to_radians() * WGS84_A;
         let d_up = self.end.altitude() - self.start.altitude();
         let axis = east.scale(d_east) + north.scale(d_north) + up.scale(d_up);
-        let normal = if axis.norm_squared() > 0.0 { axis } else { up };
+        let normal = axis.normalize().unwrap_or(up);
         let basis = normal
             .create_orthonormal_basis()
             .map(|v| v.scale(self.radius_m));
