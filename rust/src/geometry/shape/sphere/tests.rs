@@ -40,7 +40,8 @@ mod cover_single_ids {
         insta::assert_debug_snapshot!(sorted_ids(&sphere, 20));
     }
 
-    /// 半径が 0 またはごく小さい球は、中心が境界上にあっても中心が属する空間IDを必ず含む
+    /// 半径が 0 またはごく小さい球は、中心が境界上にあっても中心が属する空間IDを必ず含む。
+    /// 半径が許容誤差未満なら、その空間IDだけを返す。
     #[test]
     fn tiny_sphere_contains_center_voxel() {
         use crate::Point;
@@ -71,10 +72,19 @@ mod cover_single_ids {
                         .cover_single_ids(z)
                         .unwrap()
                         .collect();
-                    assert!(
-                        ids.contains(&center.single_id(z).unwrap()),
-                        "z={z}, radius={radius}, center={center:?}, ids={ids:?}"
-                    );
+                    if radius < 1e-6 {
+                        // 許容誤差未満の球は点とみなすので、境界の反対側の空間IDは含まない
+                        assert_eq!(
+                            ids,
+                            [center.single_id(z).unwrap()],
+                            "z={z}, radius={radius}, center={center:?}"
+                        );
+                    } else {
+                        assert!(
+                            ids.contains(&center.single_id(z).unwrap()),
+                            "z={z}, radius={radius}, center={center:?}, ids={ids:?}"
+                        );
+                    }
                 }
             }
         }

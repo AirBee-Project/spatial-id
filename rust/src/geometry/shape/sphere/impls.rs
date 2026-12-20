@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::{
-    Coordinate, Ecef, Point, Shape, SingleId, SpatialId, Sphere, WGS84_A,
+    Coordinate, Ecef, Epsilon, Point, Shape, SingleId, SpatialId, Sphere, WGS84_A,
     geometry::traits::CoverSingleIds,
 };
 
@@ -37,23 +37,27 @@ impl CoverSingleIds for Sphere {
         let voxel_diag_half = voxel_length_xy(z) * libm::sqrt(3.0) / 2.0;
         let center_ecef: Ecef = (center).into();
 
-        // 球の8頂点 -> 探索範囲推定
         let mut corners = Vec::with_capacity(9);
-        for &sx in &[1.0, -1.0] {
-            for &sy in &[1.0, -1.0] {
-                for &sz in &[1.0, -1.0] {
-                    let e = Ecef::new(
-                        center_ecef.x() + radius * sx,
-                        center_ecef.y() + radius * sy,
-                        center_ecef.z() + radius * sz,
-                    )?;
+        // ECEF から座標への変換には高度で数 µm の誤差がある。半径が許容誤差未満の球は中心の点とみなし、
+        // ECEF を経由せず、中心が属する空間IDだけを探索範囲とする。
+        if radius >= Epsilon::DEFAULT.as_meters() {
+            // 球の8頂点 -> 探索範囲推定
+            for &sx in &[1.0, -1.0] {
+                for &sy in &[1.0, -1.0] {
+                    for &sz in &[1.0, -1.0] {
+                        let e = Ecef::new(
+                            center_ecef.x() + radius * sx,
+                            center_ecef.y() + radius * sy,
+                            center_ecef.z() + radius * sz,
+                        )?;
 
-                    corners.push(e.single_id(z)?);
+                        corners.push(e.single_id(z)?);
+                    }
                 }
             }
         }
-        // ECEF から座標への変換には高度で数 µm の誤差がある。半径がそれより小さく中心が境界上にあると、
-        // 8頂点がすべて境界の片側に寄り、中心が属する空間IDが探索範囲から外れるため、必ず含める。
+        // 半径が数 µm 程度で中心が境界上にあると、変換誤差で8頂点がすべて境界の片側に寄り、
+        // 中心が属する空間IDが探索範囲から外れるため、必ず含める。
         corners.push(center.single_id(z)?);
 
         let x_min = corners.iter().map(|v| v.x()).min().unwrap();

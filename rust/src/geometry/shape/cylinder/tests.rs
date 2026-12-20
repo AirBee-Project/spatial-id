@@ -88,8 +88,7 @@ mod cover_single_ids {
         let start = Coordinate::new(0.0, 0.0, 0.0).unwrap();
         let end = Coordinate::new(0.0, 0.0, 1e-160).unwrap();
         let cylinder = Cylinder::new(start, end, 5.0).unwrap();
-        let ids: Vec<_> = cylinder.cover_single_ids(18).unwrap().collect();
-        assert!(!ids.is_empty());
+        assert!(cylinder.cover_single_ids(18).unwrap().next().is_some());
     }
 
     /// 半径が 0 またはほぼ 0 の円柱は中心線の線分として扱われ、[`crate::Line`] と同じ空間IDを返す
