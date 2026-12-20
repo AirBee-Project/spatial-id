@@ -1,9 +1,10 @@
 use alloc::collections::BTreeMap;
 
-use super::{Falloff, FalloffAxis};
-use crate::query::merge_policy::{Average, Max, Sum};
+use super::{Falloff, FalloffAxis, FalloffChain};
+use crate::query::merge_policy::{Average, Max, Min, Sum};
 use crate::query::ops::unary::falloff::FalloffPattern;
 use crate::query::traits::UnaryOperator;
+use crate::query::{QueryNode, UnaryNode};
 use crate::{SingleId, Source, SpatialIdMap};
 
 /// z=20, f=0, y=0 に固定した行から `x -> value` の対応を取り出す。
@@ -207,4 +208,118 @@ fn attenuate_matches_direct_formula() {
             }
         }
     }
+}
+
+/// `node` が falloff をまとめた演算子なら、その段の軸と、入力のノードを返す。
+fn chain_of<P: 'static>(node: &QueryNode<i32>) -> Option<(Vec<FalloffAxis>, &QueryNode<i32>)> {
+    let QueryNode::Unary(node) = node else {
+        return None;
+    };
+    let chain = node
+        .as_any()
+        .downcast_ref::<UnaryNode<FalloffChain<P>, i32>>()?;
+    Some((
+        chain.op.steps.iter().map(|s| s.axis).collect(),
+        &chain.input,
+    ))
+}
+
+/// 集約規則が同じ falloff を続けて書くと 1 つの演算子にまとまり、規則が変わると別の演算子になる。
+#[test]
+fn falloff_consecutive_steps_become_one_operator() {
+    use FalloffAxis::{F, X, Y};
+    use FalloffPattern::Linear;
+    let table: SpatialIdMap<i32> = [single_at_x(100, 7)].into_iter().collect();
+
+    let same = table
+        .clone()
+        .query()
+        .falloff_x(20, 2, None, Linear, Max)
+        .falloff_y(20, 2, None, Linear, Max)
+        .falloff_f(20, 2, None, Linear, Max);
+    let (axes, input) = chain_of::<Max>(&same.0).unwrap();
+    assert_eq!(axes, [X, Y, F]);
+    assert!(matches!(input, QueryNode::Source(_)));
+
+    let mixed = table
+        .query()
+        .falloff_x(20, 2, None, Linear, Max)
+        .falloff_y(20, 2, None, Linear, Min);
+    let (axes, input) = chain_of::<Min>(&mixed.0).unwrap();
+    assert_eq!(axes, [Y]);
+    let (axes, input) = chain_of::<Max>(input).unwrap();
+    assert_eq!(axes, [X]);
+    assert!(matches!(input, QueryNode::Source(_)));
+}
+
+/// 段を足しても、共有している元のノードは変わらない。
+#[test]
+fn falloff_chain_keeps_shared_node() {
+    let table: SpatialIdMap<i32> = [single_at_x(100, 8)].into_iter().collect();
+    let first = table
+        .query()
+        .falloff_x(20, 2, None, FalloffPattern::Linear, Max);
+    let both = crate::query::Query::<i32>::new(first.0.clone()).falloff_x(
+        20,
+        2,
+        None,
+        FalloffPattern::Linear,
+        Max,
+    );
+    assert_eq!(chain_of::<Max>(&first.0).unwrap().0.len(), 1);
+    assert_eq!(chain_of::<Max>(&both.0).unwrap().0.len(), 2);
+
+    let get = |q: &crate::query::Query<i32>| -> SpatialIdMap<i32> {
+        q.get(..).collect::<Result<_, _>>().unwrap()
+    };
+    // 8 → x98..=102 が 0 4 8 4 0。もう一度広げると x98 は 4/2 = 2 と 8*0 = 0 の大きい方の 2 になる
+    assert_eq!(row(&get(&first)), (98..=102).zip([0, 4, 8, 4, 0]).collect());
+    assert_eq!(
+        row(&get(&both)),
+        (96..=104).zip([0, 0, 2, 4, 8, 4, 2, 0, 0]).collect()
+    );
+}
+
+/// まとめた演算子も、どれかの段の半径が範囲外ならその段と同じエラーを返す。
+#[test]
+fn falloff_chain_validates_every_step() {
+    let table: SpatialIdMap<i32> = [single_at_x(100, 7)].into_iter().collect();
+    let out = table
+        .query()
+        .falloff_x(20, 2, None, FalloffPattern::Linear, Max)
+        .falloff_f(2, 4, None, FalloffPattern::Linear, Max)
+        .get(..)
+        .collect::<Result<SpatialIdMap<_>, _>>();
+    let op = Falloff::<Max>::new(FalloffAxis::F, 2, 4, None, FalloffPattern::Linear).unwrap();
+    let expected = <Falloff<Max> as UnaryOperator<i32>>::validate(&op).unwrap_err();
+    assert_eq!(out.err(), Some(expected));
+}
+
+/// ラスターの経路を使わない集約規則でも、まとめた演算子は段ごとに求めた結果と一致する。
+#[test]
+fn falloff_chain_with_sum_matches_separate_queries() {
+    let table: SpatialIdMap<i32> = [single_at_x(100, 12), single_at_x(102, 4)]
+        .into_iter()
+        .collect();
+    let fused: SpatialIdMap<i32> = table
+        .clone()
+        .query()
+        .falloff_x(20, 2, None, FalloffPattern::Linear, Sum)
+        .falloff_x(20, 1, None, FalloffPattern::QuadraticOut, Sum)
+        .get(..)
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let first: SpatialIdMap<i32> = table
+        .query()
+        .falloff_x(20, 2, None, FalloffPattern::Linear, Sum)
+        .get(..)
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let separate: SpatialIdMap<i32> = first
+        .query()
+        .falloff_x(20, 1, None, FalloffPattern::QuadraticOut, Sum)
+        .get(..)
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(row(&fused), row(&separate));
 }
