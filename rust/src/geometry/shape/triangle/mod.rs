@@ -118,7 +118,7 @@ impl Triangle {
         Ok(iter)
     }
 
-    /// [`SingleId`] の集合へ変換を行う。
+    /// WEBメルカトル図法による歪みを無視して[`SingleId`] の集合へ変換を行う。
     pub(crate) fn single_ids_limited(
         self,
         z: impl Into<u8>,
