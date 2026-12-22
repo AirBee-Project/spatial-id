@@ -159,7 +159,7 @@
     "ouranos"
   ],
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "browser-sync": "^3.0.4",
     "tsup": "^9.0.0",
     "typedoc": "^0.28.20",
