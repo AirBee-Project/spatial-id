@@ -68,9 +68,8 @@ impl CoverSingleIds for Triangle {
                     ids.extend(Line::new([self.points[i], self.points[j]]).cover_single_ids(z)?);
                 }
             } else {
-                let steps = libm::ceil(max_diff / 8.0) as u32;
                 inner = Some(
-                    self.divide(steps)?
+                    self.divide(z)?
                         .flat_map(move |tri| tri.single_ids_limited(z).ok().into_iter().flatten()),
                 );
             }
