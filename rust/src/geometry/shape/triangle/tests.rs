@@ -209,6 +209,7 @@ mod range_ids_limited {
 
 mod divide {
     use super::*;
+    use crate::CoverSingleIds;
     use crate::geometry::shape::triangle::DISTORTION_TOLERANCE;
     use crate::{Point, Vec3, Vec3Ecef, Vec3FractionalId};
 
@@ -265,6 +266,35 @@ mod divide {
                 );
             }
         }
+    }
+
+    /// ECEF の原点に変換される頂点（高度 = -地球の半径）を持つ三角形でも panic しない
+    #[test]
+    fn vertex_at_earth_center_does_not_panic() {
+        let tri = Triangle::new([
+            Coordinate::new(0.0, 0.0, -6_378_137.0).unwrap(),
+            Coordinate::new(0.0, 1.0, 0.0).unwrap(),
+            Coordinate::new(1.0, 0.0, 0.0).unwrap(),
+        ]);
+        assert!(tri.divide(10u8).is_ok());
+        assert!(tri.cover_single_ids(10).is_ok());
+    }
+
+    /// 頂点と辺の中点は範囲内でも、内部の分割点が緯度の上限を超える三角形は、panic せずエラーを返す
+    #[test]
+    fn interior_beyond_latitude_limit_returns_error() {
+        use crate::{Error, GeometryError};
+
+        // 緯度 80 度で経度を 120 度ずつずらした3点。辺の中点は緯度 84.96 度だが、重心付近は極になる
+        let tri = Triangle::new([
+            Coordinate::new(80.0, 0.0, 0.0).unwrap(),
+            Coordinate::new(80.0, 120.0, 0.0).unwrap(),
+            Coordinate::new(80.0, -120.0, 0.0).unwrap(),
+        ]);
+        assert!(matches!(
+            tri.divide(10u8),
+            Err(Error::Geometry(GeometryError::LatitudeOutOfRange { .. }))
+        ));
     }
 
     /// 高いズームレベルでは、従来の分割（8 ボクセルごと）より粗くなる

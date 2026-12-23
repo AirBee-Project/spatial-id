@@ -89,65 +89,39 @@ impl Triangle {
             libm::ceil(libm::sqrt(4.0 * delta / (3.0 * DISTORTION_TOLERANCE))).max(1.0) as u32;
         let steps_f = steps as f64;
 
-        // [最適化1] 最初の頂点を1度だけ変換しておく
-        let initial_pt: Coordinate = p0
-            .try_into()
-            .unwrap_or_else(|_| panic!("Failed to convert initial point"));
-
-        // [最適化2] 毎行のアロケーションを避けるため、2つのバッファを用意して使い回す
-        let initial_row = vec![initial_pt];
-        let current_row_buf = Vec::with_capacity((steps + 1) as usize);
-
-        // [最適化3] 行内で一定となるステップ値（P2 - P1）/ steps を事前計算
+        // 行内で一定となるステップ値（P2 - P1）/ steps を事前計算
         let step = (p2 - p1).scale(1.0 / steps_f);
 
-        let iter = (1..=steps)
-            .scan(
-                (initial_row, current_row_buf),
-                move |(prev_row, current_row), i| {
-                    let i_f = i as f64;
+        let mut triangles = Vec::with_capacity((steps as usize).pow(2));
+        // 1つ前の行の頂点。最初の行は元の頂点そのものを使い、ECEF との往復変換をしない。
+        let mut prev_row = vec![self.points[0]];
+        // 毎行のアロケーションを避けるため、2つのバッファを入れ替えて使い回す
+        let mut current_row = Vec::with_capacity((steps + 1) as usize);
+        for i in 1..=steps {
+            let i_f = i as f64;
+            current_row.clear();
 
-                    // バッファをクリアして再利用（メモリ割り当てが発生しない）
-                    current_row.clear();
+            // 行の始点 (j = 0 のときの座標)
+            let start = p0.scale(1.0 - i_f / steps_f) + p1.scale(i_f / steps_f);
+            // 平らな三角形の内部は頂点より極に近づくことがあり、緯度の上限を超えた点は変換できずエラーになる。
+            for j in 0..=i {
+                current_row.push((start + step.scale(j as f64)).try_into()?);
+            }
 
-                    // [最適化3] 行の始点 (j = 0 のときの座標) を計算
-                    let w0 = 1.0 - (i_f / steps_f);
-                    let w1_base = i_f / steps_f;
-                    let start = p0.scale(w0) + p1.scale(w1_base);
+            for j in 0..(i as usize) {
+                triangles.push(Triangle {
+                    points: [prev_row[j], current_row[j], current_row[j + 1]],
+                });
+                if j > 0 {
+                    triangles.push(Triangle {
+                        points: [prev_row[j - 1], prev_row[j], current_row[j]],
+                    });
+                }
+            }
 
-                    // [最適化1] 頂点の「生成時」にのみ1回だけ型変換を行う
-                    for j in 0..=i {
-                        let j_f = j as f64;
-                        let v = start + step.scale(j_f);
-
-                        let pt: Coordinate = v.try_into().expect("範囲外です");
-                        current_row.push(pt);
-                    }
-
-                    let mut row_triangles = Vec::with_capacity((i * 2 - 1) as usize);
-
-                    // 変換済みの頂点を Copy で流用するため変換コストはゼロ
-                    for j in 0..(i as usize) {
-                        row_triangles.push(Triangle {
-                            points: [prev_row[j], current_row[j], current_row[j + 1]],
-                        });
-
-                        if j > 0 {
-                            row_triangles.push(Triangle {
-                                points: [prev_row[j - 1], prev_row[j], current_row[j]],
-                            });
-                        }
-                    }
-
-                    // [最適化2] 次のイテレーションのためにバッファをスワップ
-                    core::mem::swap(prev_row, current_row);
-
-                    Some(row_triangles)
-                },
-            )
-            .flat_map(|triangles| triangles.into_iter());
-
-        Ok(iter)
+            core::mem::swap(&mut prev_row, &mut current_row);
+        }
+        Ok(triangles.into_iter())
     }
 
     /// WEBメルカトル図法による歪みを無視して[`SingleId`] の集合へ変換を行う。
