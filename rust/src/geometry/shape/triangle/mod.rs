@@ -197,9 +197,10 @@ impl Triangle {
 
     /// 三角形を分数IDの空間で平らとみなし、覆う空間IDを走査する。
     ///
-    /// 8頂点が三角形の面の両側にまたがり、かつ少なくとも1頂点が三角形の柱（辺を含み三角形に垂直な3つの面の内側）に
-    /// 入る空間IDを覆うとみなす。覆う空間IDごとに、座標 `[f, x, y]`、8頂点がすべて柱に入る（辺の近傍でない）か、
-    /// 法線の成分が最も小さい軸（`run` 軸）の番号を `visit` に渡す。各空間IDは1回だけ渡す。
+    /// 分離軸定理で三角形と交わると判定した空間IDを覆うとみなす。境界で接するだけの空間IDも含むが、
+    /// 三角形の外接直方体（各頂点を含む空間IDの範囲）の外にあるものは含まない。
+    /// 覆う空間IDごとに、座標 `[f, x, y]`、8頂点がすべて三角形の柱（辺を含み三角形に垂直な3つの面の内側）に
+    /// 入る（辺の近傍でない）か、法線の成分が最も小さい軸（`run` 軸）の番号を `visit` に渡す。各空間IDは1回だけ渡す。
     ///
     /// 法線の成分が最も大きい軸（奥行きの軸）については、他の2軸の各列で平面が通る範囲だけを調べるため、
     /// 調べる空間IDの数は三角形の大きさの3乗ではなく2乗に比例する。
@@ -270,39 +271,53 @@ impl Triangle {
             )
         };
 
-        let eight_patterns = [
+        // 分離軸定理で三角形と空間IDの交差を判定する。誤差を抑えるため points[0] を原点とした相対座標で扱う。
+        // 空間IDの面に垂直な3軸は、走査範囲を三角形の外接直方体に絞っているため調べなくてよい。
+        // 残る10軸（三角形の法線と、三角形の3辺と3座標軸の外積）について、三角形を投影した範囲と
+        // 空間IDの半径を先に求めておき、空間IDごとには中心の投影だけを計算する。
+        let rel = [
             Vec3FractionalId::new(0.0, 0.0, 0.0),
-            Vec3FractionalId::new(0.0, 0.0, 1.0),
-            Vec3FractionalId::new(0.0, 1.0, 0.0),
-            Vec3FractionalId::new(0.0, 1.0, 1.0),
-            Vec3FractionalId::new(1.0, 0.0, 0.0),
-            Vec3FractionalId::new(1.0, 0.0, 1.0),
-            Vec3FractionalId::new(1.0, 1.0, 0.0),
-            Vec3FractionalId::new(1.0, 1.0, 1.0),
+            points[1] - points[0],
+            points[2] - points[0],
         ];
+        let radius = |a: &Vec3FractionalId| {
+            0.5 * (libm::fabs(a.a()) + libm::fabs(a.b()) + libm::fabs(a.c()))
+        };
+        let units = [
+            Vec3FractionalId::new(1.0, 0.0, 0.0),
+            Vec3FractionalId::new(0.0, 1.0, 0.0),
+            Vec3FractionalId::new(0.0, 0.0, 1.0),
+        ];
+        let separating_axes: [(Vec3FractionalId, f64, f64, f64); 10] = core::array::from_fn(|i| {
+            let axis = if i == 0 {
+                n
+            } else {
+                let edge = [vec_a, vec_c, vec_b][(i - 1) / 3];
+                edge.cross(&units[(i - 1) % 3])
+            };
+            let projected = rel.map(|v| axis.dot(&v));
+            let lo = projected[0].min(projected[1]).min(projected[2]);
+            let hi = projected[0].max(projected[1]).max(projected[2]);
+            (axis, lo, hi, radius(&axis))
+        });
+        // 三角形の柱の3つの側面（内向き）。空間IDの8頂点がすべて内側にあれば、辺の近傍ではない内部とする。
+        let sides =
+            [(ma, rel[0]), (mc, rel[1]), (mb, rel[2])].map(|(m, on)| (m, m.dot(&on), radius(&m)));
+
         // 覆わない空間IDは None、内部は Some(true)、辺の近傍は Some(false) を返す。
         let classify = |c: [i64; 3]| -> Option<bool> {
-            let (mut above, mut below) = (false, false);
-            let (mut any_inside, mut all_inside) = (false, true);
-            for pattern in &eight_patterns {
-                let cp = Vec3FractionalId::new(
-                    c[0] as f64 + pattern.a(),
-                    c[1] as f64 + pattern.b(),
-                    c[2] as f64 + pattern.c(),
-                );
-                let rel_p0 = cp - points[0];
-                if n.dot(&rel_p0).is_sign_positive() {
-                    above = true;
-                } else {
-                    below = true;
+            let center = Vec3FractionalId::new(
+                c[0] as f64 + 0.5 - points[0].a(),
+                c[1] as f64 + 0.5 - points[0].b(),
+                c[2] as f64 + 0.5 - points[0].c(),
+            );
+            for (axis, lo, hi, r) in &separating_axes {
+                let s = axis.dot(&center);
+                if lo - s > *r || hi - s < -r {
+                    return None;
                 }
-                let inside = ma.dot(&rel_p0) >= 0.0
-                    && mc.dot(&(cp - points[1])) >= 0.0
-                    && mb.dot(&(cp - points[2])) >= 0.0;
-                any_inside |= inside;
-                all_inside &= inside;
             }
-            (above && below && any_inside).then_some(all_inside)
+            Some(sides.iter().all(|(m, d, r)| m.dot(&center) - r >= *d))
         };
 
         let mut c = [0i64; 3];
